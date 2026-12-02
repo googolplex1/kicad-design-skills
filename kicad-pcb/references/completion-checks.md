@@ -9,13 +9,14 @@ notes rather than producing an unrelated audit package for a small correction.
 
 | Check | Evidence and acceptance |
 | --- | --- |
-| Project fit | Outline, mounting, height, connector access, stackup and assembly choices match the recorded brief; material conflicts are resolved or explicitly open |
+| Project fit | Outline, mounting, height, connector access, stackup and assembly choices match the recorded brief; material conflicts are resolved or explicitly open; a board without a mounting provision has that recorded as a decision |
 | Footprints | Exact package and pad mapping, orientation/pin 1, relevant dimensions and assembly requirements are checked; substitutions are reconciled with the schematic |
 | Circuit intent | Critical placement, bypass ownership, current/return paths and domain boundaries are respected; expected pad/net membership and required separations remain intact |
 | Routing | Required connections are routed for the claimed completion stage; widths within runs are consistent or justified; requested cleanup covers its whole stated scope |
 | DRC and parity | Zones freshly refilled; current native report inspected for unconnected items, clearances and other configured rules; schematic/PCB differences accounted for; exclusions and remaining findings explained |
 | Visual review | Whole-board and relevant layer/detail views inspected for detours, neckdowns, stray copper, placement conflicts, access and unreadable or obstructed markings |
-| Mechanical/debug access | Required programming/probing points and ground access are usable; connector mating and enclosure checks have evidence; missing or approximate mechanical models are identified |
+| Markings | Designators and the required function, polarity and position markings are legible beside what they describe; each can be attributed to one part or pin; any marking left off the board was agreed for this project, not dropped or moved out of sight to resolve crowding |
+| Mechanical/debug access | Required programming/probing points and ground access are usable with the tools named in the brief; connector mating and enclosure checks have evidence; missing or approximate mechanical models are identified |
 
 Preserve a baseline before structural changes to an existing board and account
 for intended changes after editing. Existing findings may be outside a local
@@ -49,9 +50,13 @@ separately and label unrun checks accurately.
 - For a stencil, verify intended paste layers and process/package requirements.
   Frame choice, thickness and aperture changes are project decisions. Do not
   reproduce an earlier prototype's stencil settings as defaults.
+- For an instruction that applies only to selected features, such as a special
+  via treatment, finish or impedance target, confirm how the chosen fabricator
+  applies and charges it. Some processes can only be ordered for a whole board.
 - Regenerate affected artifacts after any relevant CAD change and recheck them.
   Identify the source design revision and which output set was reviewed so
-  stale files cannot be mistaken for the final release.
+  stale files cannot be mistaken for the final release. That includes output
+  folders written by plugins or by earlier tool runs.
 
 State concrete blockers, remaining engineering questions and checks not run.
 Distinguish a generated output package from a checked release. A tooling error

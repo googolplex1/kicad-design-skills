@@ -16,6 +16,11 @@ For switched supplies, examine every connected path, including independently
 driven analog inputs, references, clocks and digital signals. Making MCU pins
 inputs does not resolve another source driving an unpowered device. Establish
 limits from exact-part documentation before adding or removing protection.
+Also identify what the switched part must retain while off and which pin
+supplies that. A retention supply tied to the switched rail loses the state;
+one tied to a permanent rail can prevent a full restart. Follow the
+manufacturer's guidance and the required behavior, not a habit from another
+design.
 
 Compare a simple implementable architecture with more complex alternatives in
 terms of the requirement, added BOM/firmware work, cost and remaining limitation.

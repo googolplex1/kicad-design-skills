@@ -62,6 +62,10 @@ chosen service's current capabilities rather than asking the user to supply
 every manufacturing limit. Do not infer a fixed layer count, supplier, passive
 size or stencil specification from another project's example.
 
+Establish how the board is supported and fixed before placement uses its edges
+and corners. A board with no mounting provision can be the right answer, but
+as a recorded decision and not as an omission found after routing.
+
 Read [completion checks](references/completion-checks.md) before implementation
 and apply the relevant checks to the final saved board. A partial layout task
 may leave unrelated work open, but must identify its scope and actual result.
@@ -99,10 +103,25 @@ Check their physical connection and return path. Preserve deliberate domain
 boundaries; schematic grouping is not a directive to split a ground plane.
 
 Provide usable programming, probing and ground access according to the brief,
-including access after nearby connectors or components are fitted. Rail
+including access after nearby connectors or components are fitted. Match each
+access feature to the tool that will use it: a clip, a hook, a spring pin and
+a soldered wire need different features, and that includes ground returns. Rail
 disconnects, optional filters and extra test points need an identified purpose.
 Prior requests to remove fuses or change unused-pin connections apply only to
 their original project unless the current brief says otherwise.
+
+Treat board markings as part of placement, not as work left for the end.
+Reference designators beside their parts, on the same side, are the default.
+Leave room for them and for the function, polarity and position markings of
+whatever the user connects or operates. If markings cannot be placed legibly
+next to what they describe, that is a placement-density finding: adjust
+placement or spacing first. Where the density is intended, agree with the user
+which markings may move to an assembly or user document. Do not settle it
+silently by hiding markings or by moving them where they cannot be read
+together with their part. A reader must be able to tell which part or pin a
+marking belongs to; where that is not possible, leave it out there instead of
+placing it ambiguously. How much function text a board carries follows the
+brief: a bench board and a product have different needs.
 
 When mechanical assets are required, find or create missing 3D models and track
 their accuracy. Distinguish an approximate body model from verified clearance.
@@ -148,7 +167,9 @@ When fabrication/assembly outputs are requested, regenerate affected outputs
 after relevant CAD edits and review the generated package using the
 [completion checks](references/completion-checks.md). Determine stencil details
 from the selected assembly process; an earlier prototype's frameless stencil
-or particular thickness is not a universal rule.
+or particular thickness is not a universal rule. Before relying on an
+instruction that applies only to selected features, such as a special via
+treatment or finish, confirm how the chosen fabricator applies and charges it.
 
 Separate tool failures from board findings. Record the operation/version and
 diagnostic, use a supported alternative where possible, and state what could

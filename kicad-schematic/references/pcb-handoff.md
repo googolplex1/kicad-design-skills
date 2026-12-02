@@ -17,6 +17,10 @@ skill. A schematic-only request does not require implementing a PCB.
   does not imply interchangeable or remote placement on the board.
 - Fixed mechanics and connector positions, required programming/debug access,
   and the intended completion stage: development board, layout or release.
+- Where the project keeps them, the short names of things a user reads or
+  operates on the board: connectors, jumper positions and their default, test
+  points. One recorded form lets board markings and documents use the same
+  words. This is a convenience for projects that want it, not a requirement.
 
 Keep these in existing project notes rather than creating a second conflicting
 brief. If layout exposes a circuit/package change, reconcile it with the

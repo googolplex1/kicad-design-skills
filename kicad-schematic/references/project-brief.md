@@ -50,8 +50,13 @@ affect the design or the requested release, not as trivia before drawing.
   a final product prematurely.
 - **Mechanics and access:** fixed enclosure/outline, height, mounting points,
   connector positions, accessible programming/debug interfaces, measurement
-  points, calibration access, or repair needs? Distinguish a size limit from
-  a general wish for compactness.
+  points, calibration access, or repair needs? How is the board held, and with
+  which tools are points probed: a clip, a hook, a spring pin or a soldered
+  wire? Distinguish a size limit from a general wish for compactness.
+- **Board markings:** which information must be readable on the board itself,
+  such as designators, connector and jumper functions or polarity, and which
+  may live in an assembly or user document? Designators beside their parts are
+  the default; ask only when density or the assembly method makes it a choice.
 - **Operating requirements:** environment, service life, input/power states,
   accuracy and bandwidth, or power budget still missing from the technical
   brief? Ask for the required result, then derive component specifications;

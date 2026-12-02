@@ -39,6 +39,21 @@ and validation. Follow the supported tool-extension or fallback workflow for
 missing capabilities and report concrete blockers. The package is not yet a
 self-contained installer for reproducing the development environment.
 
+## Observed tool behavior
+
+These were seen in one environment on 2026-12-02: Windows, KiCad 10.0.7 and the
+`mash/kicad-skills` revision named above. They are recorded so that they can be
+rechecked. They are not rules for the skills, and another version or host may
+behave differently.
+
+| Observation | Why it matters |
+| --- | --- |
+| The bounding box KiCad reports for a text item is padded. For three characters at 1.0 mm height it was 3.2 x 1.7 mm, while the drawn outline from `GetEffectiveTextShape().BBox()` was 2.7 x 1.15 mm. | A fit check against the padded box rejects places where the text fits. |
+| `kicad-tool pcb sync` could not resolve the standard footprint libraries. Its dry run also proposed changes to 571 pads besides the intended additions. | Read the dry run before applying a synchronization. |
+| `sch edit symbol add` clones a sibling symbol with its rotation and field positions. `set-property` cannot create a field that the symbol does not have. | Check the new instance and its fields after adding it. |
+| Pin 1 of a through-hole header has a square pad. Its corners, not a radius, set the clearance to a nearby diagonal track. | A circular estimate of the pad can pass where DRC fails. |
+| DRC run on a board copied outside its project reports footprint-library issues, because the project library table is not found. | Those reports are not board defects. |
+
 ## Platform boundaries
 
 Use the host's supported shell and discover tools rather than hardcoding an

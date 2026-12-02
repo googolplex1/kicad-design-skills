@@ -27,6 +27,29 @@ power-off, startup and shutdown where they affect device limits or operation.
 Distinguish a calculated or datasheet-based choice from a bench measurement still
 needed. A warning note does not substitute for an implementable required circuit.
 
+Some prerequisites are easy to miss because the nominal circuit works without
+them. Each applies only where the design has the feature in question:
+
+- **Unconfigured logic:** for a control input driven by programmable logic,
+  establish its level while that logic is in reset, unprogrammed or asleep.
+  Compare the driver's documented pin state with any pull inside the receiver.
+  Add a hardware default where an undefined level matters; otherwise record
+  why it does not.
+- **Retained state:** where one supply can be removed while another remains,
+  identify what must stay powered to keep state and what the manufacturer says
+  about restarting the part. See [component selection](component-selection.md)
+  for the connected paths of a switched supply.
+- **Combined limits:** some limits belong to a combination of parts, not to one
+  pin, such as total gain, signal level, load or timing across a module
+  boundary. Check the combination against the receiving part's stated limit.
+- **Reference-circuit departures:** a departure from the manufacturer's
+  reference circuit is a design decision. Check it against the limits that
+  circuit relies on and record the reason. Resemblance to the reference is not
+  evidence that the changed circuit behaves the same.
+- **Hardware or firmware:** where a default or idle state can come from a
+  component or from firmware, decide which during schematic work and record
+  it. A part that is decided after layout may no longer fit.
+
 Footprints, firmware, PCB layout, simulations and hardware qualification may
 remain outside a schematic-only brief. State their status without treating them
 as either completed work or permission to omit schematic essentials.
