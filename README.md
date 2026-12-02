@@ -33,6 +33,13 @@ whole-circuit presentation. The [KLC applicability profile](kicad-schematic/refe
 routes to 19 selected KiCad Library Conventions rules and their 20 illustrations
 for offline use. Upstream rules and project exceptions are kept separate.
 
+The PCB skill's references cover [placement](kicad-pcb/references/placement.md),
+[electrical layout](kicad-pcb/references/electrical-layout.md),
+[manufacturability](kicad-pcb/references/manufacturability.md) and
+[encoding rules in KiCad](kicad-pcb/references/kicad-rules.md), with a tested
+[starter rule file](kicad-pcb/assets/starter.kicad_dru). Fabricator-specific
+conventions are kept apart, for example for [JLCPCB](kicad-pcb/references/jlcpcb.md).
+
 ## License
 
 Original instructions and helper code are licensed under [MIT](LICENSE).

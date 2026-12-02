@@ -41,6 +41,19 @@ do not invent commands or promise a routed board from an editing command's
 name alone. On Windows, locate the installed tools rather than assuming macOS
 paths. Check concrete compatibility consistently across KiCad versions.
 
+## Read what the task needs
+
+- [Placement](references/placement.md) before placing parts or changing a
+  placement: the order of work, pin-owned parts and the placement review.
+- [Electrical layout](references/electrical-layout.md) before placing or
+  routing power, converters, fast signals, crystals, connectors, ESD or mains
+  circuits.
+- [Manufacturability](references/manufacturability.md) when choosing default
+  geometry and before fabrication or assembly outputs.
+- [KiCad rules](references/kicad-rules.md) when setting up a board or changing
+  its rules. Start custom rules from the [starter file](assets/starter.kicad_dru).
+- [JLCPCB](references/jlcpcb.md) only when the project orders from JLCPCB.
+
 ## 1. Reuse the project brief
 
 Read the existing project notes and schematic handoff before choosing packages,
@@ -88,6 +101,9 @@ Derive net classes, widths, clearances, via dimensions and any impedance or
 length constraints from the actual electrical requirements and selected process.
 Keep the source and assumptions with consequential limits. Manufacturer minimum
 capabilities are limits, not a reason to use the smallest geometry everywhere.
+Encode these limits in the board so that DRC enforces them, as described in
+[KiCad rules](references/kicad-rules.md), and confirm that the custom rule file
+loads.
 
 ## 3. Place for circuit operation and access
 
@@ -96,6 +112,13 @@ routing. Place by functional relationships and current/return paths rather than
 copying schematic page coordinates. Keep the relevant device layout guidance
 visible in decisions about converters, analog/reference paths, clocks and
 interfaces. Reconsider placement when it creates avoidable routing detours.
+
+Correct functional groups are not enough. Inside each group, place the anchor
+part first, then its pin-owned parts, then signal chains along one flow axis,
+and give parts of one type a common rotation and alignment. Run the measured
+[placement review](references/placement.md#placement-review) before routing and
+record its values. A group whose parts look scattered is a placement defect,
+not a style preference.
 
 Preserve bypass ownership and critical placement intent from the schematic:
 capacitors drawn in a separate bank still serve specific ICs and supply pins.
@@ -141,6 +164,10 @@ the pattern across the board.
   obvious direct corridor when electrical and clearance constraints permit it;
   avoid 90-degree corners where practical. Preserve return paths and required
   pair geometry when simplifying a route.
+- Keep fast signals over continuous reference copper, add a ground via next to
+  each layer change that changes the reference, and do not cross plane gaps.
+  Size power traces and vias from a calculation. See
+  [electrical layout](references/electrical-layout.md).
 - Treat a screenshot as an example of a defect class when the user requests
   board-wide cleanup. Review the entire requested board for similar patterns,
   rather than repairing only the highlighted trace. Keep a local request local.
@@ -159,7 +186,9 @@ schematic, not hidden inside a cosmetic edit.
 
 Refill zones and validate the saved board using the supported workflow. Inspect
 the current DRC and parity reports, including unconnected items and exclusions;
-a successful process exit is not sufficient. Review both the whole board and
+a successful process exit is not sufficient. A custom rule file with a syntax
+error is ignored without a message; confirm it loaded with the canary check in
+[KiCad rules](references/kicad-rules.md). Review both the whole board and
 relevant detail on the affected layers, not just a 3D beauty view. Correct
 defects within scope and give concrete dispositions for remaining findings.
 
