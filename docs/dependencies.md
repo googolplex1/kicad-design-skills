@@ -55,7 +55,7 @@ behave differently.
 | Pin 1 of a through-hole header has a square pad. Its corners, not a radius, set the clearance to a nearby diagonal track. | A circular estimate of the pad can pass where DRC fails. |
 | DRC run on a board copied outside its project reports footprint-library issues, because the project library table is not found. | Those reports are not board defects. |
 | A `.kicad_dru` file with an unknown constraint was ignored as a whole. `kicad-cli pcb drc` printed no error and exited with 0. | The canary check in the PCB skill's KiCad rules reference detects this. |
-| KiCad's bundled Python imported `pcbnew` without the GUI and loaded that board in 0.2 s; the linter took under 1 s. Pad pin types were empty on that board. | The linter cannot rely on pin types and recognizes supply nets by name, zones and capacitors. |
+| KiCad's bundled Python imported `pcbnew` without the GUI and loaded that board in 0.2 s. The linter, including an in-memory zone refill with `ZONE_FILLER`, took about 2 s. Pad pin types were empty on that board. | The linter cannot rely on pin types and recognizes supply nets by name, zones and capacitors. |
 | With one `creepage` constraint in the rule file, DRC of a 4-layer board with 318 footprints took about 190 s instead of 3 s, although no net matched the rule's condition. | Keep creepage rules out of boards without hazardous nets. |
 ## Platform boundaries
 

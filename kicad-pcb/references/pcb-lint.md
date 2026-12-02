@@ -1,10 +1,10 @@
 # PCB linter
 
 DRC answers whether a board can be built. The [PCB linter](../scripts/pcb_lint.py)
-reports layout patterns that make a board hard to route, read or debug, the
-way a code linter reports style problems that a compiler accepts. Run it after
-placement, before routing, and again before a release. Its findings and the
-ratsnest numbers are the measured part of the
+reports layout patterns that make a board hard to route, read, assemble or
+debug, the way a code linter reports style problems that a compiler accepts.
+Run it after placement, before routing, and again before a release. Its
+placement findings and the ratsnest numbers are the measured part of the
 [placement review](placement.md#placement-review).
 
 ## Running it
@@ -18,14 +18,17 @@ with KiCad. On Windows:
 
 | Option | Effect |
 | --- | --- |
-| `--config pcblint.toml` | Thresholds, disabled rules and accepted findings; see the [example](../assets/pcblint.toml) |
+| `--config pcblint.toml` | Thresholds, net and part patterns, disabled rules and accepted findings; see the [example](../assets/pcblint.toml) |
 | `--format json` | Machine-readable findings and metrics |
 | `--write-baseline accepted.json` | Record the current findings as accepted |
 | `--baseline accepted.json` | Report only findings that are not in the baseline |
+| `--no-refill` | Use the zone fills saved in the file instead of refilling |
 
 Exit code 0 means no warnings remain, 1 means warnings remain, and 2 means
 invalid input or a missing `pcbnew` module. Info findings do not affect the
-exit code. The linter reads the saved board; save it before running.
+exit code. The linter reads the saved board, so save it before running. It
+refills zones in memory, so zone checks see current copper; it never writes
+the board file.
 
 ## Rules
 
@@ -34,10 +37,24 @@ exit code. The linter reads the saved board; save it before running.
 | PL001 | A decoupling capacitor or crystal whose pad gap to its IC pin exceeds the limit, or with another part in between | Move the part to its pin; if it serves something else, record that |
 | PL002 | Two parts of one footprint type that are out of line by a small offset | Align them exactly |
 | PL003 | Neighbouring parts of one type with different rotations | Use one rotation, or record why connectivity needs another |
-| PL004 | A passive or diode far from every part it connects to | Move it to the end of its connection it serves, such as a series resistor to its driver |
+| PL004 | A passive or diode far from every part it connects to | Move it to the end of the connection it serves, such as a series resistor to its driver |
+| PL005 | A part on a connector net that sits nearer the connector pin than the protection part | Make the protection part the first part on the net |
+| PL006 | A decoupling capacitor on the other side of the board from its IC | Move it to the IC's side, or record why it cannot go there |
 | RT001 | A width change inside a run, other than a short neck-down into a pad | Use one width for the run, or record the reason for the transition |
 | RT002 | A two-pad connection routed much longer than the direct distance | Reroute, or move the parts |
 | RT003 | S-shaped jogs, hairpins, acute corners; collinear pieces as info | Straighten or merge the pieces |
+| RT004 | A fast track that runs over a gap in its reference copper, or whose reference changes net along the way | Reroute over unbroken reference copper |
+| RT005 | A fast via that changes the reference layer with no ground via within reach; over a power plane, a capacitor to ground also passes | Add a ground via next to the signal via |
+| RT006 | A right-angle corner (info) | Use two 45° bends when you next touch the route; do not reroute for it alone |
+| RT007 | A fast track near the board edge | Move it inward, over reference copper |
+| RT008 | A decoupling capacitor whose ground pad has no ground via nearby, no ground pour and no direct track to its IC's ground pin | Add a ground via at the capacitor pad |
+| PW001 | A wide supply track that changes layer through a single via | Use at least two vias, more where the current needs them |
+| MF001 | A small passive whose pads are connected unequally: one in a solid pour, or tracks of very different widths | Use a thermal relief, or matching track widths at the pads |
+| MK001 | A hidden reference designator | Show it, or record the project's marking decision as an ignore |
+| MK002 | A shown designator that is far from its part, on the other side, or clearly nearer another part | Move it beside its part |
+| TP001 | A signal test point with no ground test point or ground connector pin within reach | Add a ground probe point nearby |
+| TP002 | A test pad smaller than a probe tip needs | Use a pad of about 1 mm |
+| MH001 | A board without mounting holes (info) | Record how the board is held |
 
 The report ends with ratsnest numbers for each sheet: lines, total length and
 crossings. Compare them before and after a placement change. Ground nets,
@@ -58,14 +75,82 @@ hides their ratsnest once zones are filled.
 - Gaps are measured between pad outlines, not centres.
 - A run ends at a pad, a via, a branch or a free end. Track pieces meeting
   elsewhere belong to one run.
+- A net is fast when its name matches `fast_nets` or its net class is in
+  `fast_netclasses`. The default name pattern catches clocks, USB, QSPI, SDIO,
+  SPI data and RF nets; set it for each project.
+- The reference of a track is the zone copper on the neighbouring layers in
+  the stack: the other side on a 2-layer board, the plane next to it on a
+  4-layer board. Points within `launch_mm` of the net's own pads and vias are
+  skipped, because the plane has a clearance hole there.
+- A layer change keeps its reference when both layers share a neighbouring
+  layer, such as F.Cu and In2.Cu around In1.Cu. RT005 checks only changes that
+  move the return current to another layer.
+- A protection part is found by its value or footprint name (`esd_parts`). A
+  connector is found by its reference (`connector_refs`).
+- A designator counts as ambiguous only when another part is nearer than its
+  own part by more than `designator_margin_mm`.
+
+## What it checks and what it leaves to DRC and inspection
+
+Each checkable statement in the skill has one place where it is checked: a
+linter rule, a [starter DRC rule](../assets/starter.kicad_dru), or an
+inspection step. Statements without a measurable form stay with inspection.
+
+| Statement | Source | Checked by |
+| --- | --- | --- |
+| A decoupling capacitor sits at its own supply pin | [Placement](placement.md#pin-owned-parts) | PL001 |
+| Its ground via is at the capacitor pad | [Placement](placement.md#pin-owned-parts) | RT008 |
+| It is on the IC's side of the board | [Electrical layout](electrical-layout.md) | PL006 |
+| A crystal sits at its oscillator pins | [Placement](placement.md#pin-owned-parts) | PL001 |
+| Nothing foreign is routed under a crystal | [Placement](placement.md#pin-owned-parts) | DRC "Foreign copper out of crystal area" |
+| ESD protection is the first part on a connector net | [Placement](placement.md#pin-owned-parts) | PL005 |
+| Series parts, pull-ups and straps sit at the pin they serve | [Placement](placement.md#pin-owned-parts) | PL004 for parts far from all connections; inspection for which end |
+| Parts of one type share one rotation and align exactly | [Placement review](placement.md#placement-review) | PL002, PL003 |
+| Groups are compact and do not cross each other | [Placement review](placement.md#placement-review) | Ratsnest metrics per sheet; inspection |
+| Signal chains progress along one flow axis | [Placement review](placement.md#placement-review) | Inspection |
+| Switching converter hot loop is small, on one layer, with no via | [Placement](placement.md#pin-owned-parts) | Inspection |
+| Current-sense resistors use Kelvin traces | [Placement](placement.md#pin-owned-parts) | Inspection |
+| Parts stay clear of the board edge | [Manufacturability](manufacturability.md) | DRC "Parts clear of board edge" |
+| The board's support and fixing are decided | [SKILL.md](../SKILL.md) | MH001 |
+| One width per run | [SKILL.md](../SKILL.md) | RT001 |
+| No kinks, tiny detours or needless direction changes | [SKILL.md](../SKILL.md) | RT002, RT003 |
+| Avoid 90° corners where practical | [SKILL.md](../SKILL.md) | RT006, as info |
+| Fast signals run over continuous reference copper, without crossing gaps | [Electrical layout](electrical-layout.md) | RT004 |
+| A ground via sits next to each layer change that changes the reference | [Electrical layout](electrical-layout.md) | RT005 |
+| Clocks and fast edges stay away from board edges | [Electrical layout](electrical-layout.md) | RT007 |
+| Power tracks are sized from a calculation | [Electrical layout](electrical-layout.md) | DRC "Power track width" sets the floor; the calculation is manual |
+| At least two vias at every power layer change | [Electrical layout](electrical-layout.md) | PW001 |
+| Power pours are as wide as their current needs at the narrowest point | [Electrical layout](electrical-layout.md) | DRC "Power pad-to-zone neck"; inspection |
+| USB pairs keep their calculated geometry | [Electrical layout](electrical-layout.md) | DRC "USB pair geometry" |
+| Vias are plain through vias of the default size | [Manufacturability](manufacturability.md) | DRC "Through vias only" |
+| Vias stay out of and clear of small SMD pads | [Manufacturability](manufacturability.md) | DRC "Via clear of small SMD pads" |
+| Small passives see equal heating at both pads | [Manufacturability](manufacturability.md) | MF001 |
+| Mains and HV clearance | [Electrical layout](electrical-layout.md) | DRC "HV clearance"; creepage by inspection, as the DRC creepage check is slow |
+| Reference designators sit beside their parts, on the same side | [SKILL.md](../SKILL.md) | MK001, MK002 |
+| Silkscreen text is large enough to read | [Manufacturability](manufacturability.md) | DRC "Silkscreen text size" |
+| Test pads are large enough for a probe | [Manufacturability](manufacturability.md) | TP002 |
+| Every probe point has a ground point within reach | [Manufacturability](manufacturability.md) | TP001 |
+| Stackup, impedance, termination and thermal design | [Electrical layout](electrical-layout.md) | Calculation and inspection |
 
 ## Accepting a finding
 
 A finding needs a fix or a recorded reason. Record the reason in the project's
 config as an `[[ignore]]` entry; the linter rejects an entry without a reason.
+For example, a project that hides passive designators and places parts from an
+interactive BOM accepts MK001 for those references:
+
+```toml
+[[ignore]]
+rule = "MK001"
+subjects = ["R*", "C*", "L*", "TP*"]
+reason = "Passives are placed from the interactive HTML BOM; see the assembly notes."
+```
+
 Use a baseline only for an existing board whose earlier findings are accepted
 as a whole, so that later runs show new findings only.
 
 The thresholds are project defaults, tuned on one 4-layer board with 318
-parts. Change them in the project's config when the board's parts or process
-justify it, and say why in a comment.
+parts. Several are conventions rather than physical limits: `stitch_mm`,
+`edge_fast_mm`, `testpoint_ground_mm` and `tombstone_ratio`. Change them in
+the project's config when the board's parts, signals or process justify it,
+and say why in a comment.

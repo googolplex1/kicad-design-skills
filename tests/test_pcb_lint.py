@@ -1,6 +1,5 @@
 """Behaviour of the PCB linter's rules, configuration and command line."""
 import contextlib
-import importlib.util
 import io
 import json
 from pathlib import Path
@@ -8,160 +7,309 @@ import sys
 import tempfile
 import unittest
 
-script = Path(__file__).resolve().parents[1] / "kicad-pcb/scripts/pcb_lint.py"
-spec = importlib.util.spec_from_file_location("pcb_lint", script)
-assert spec is not None and spec.loader is not None
-lint = importlib.util.module_from_spec(spec)
-sys.modules["pcb_lint"] = lint
-spec.loader.exec_module(lint)
+scripts = Path(__file__).resolve().parents[1] / "kicad-pcb/scripts"
+sys.path.insert(0, str(scripts))
+
+from pcblint import assembly, cli, placement, routing
+from pcblint.geometry import distance
+from pcblint.model import Board, Config, Finding, Footprint, Pad, Text, Track, Via
 
 
 def pad(number: str, net: str, x: float, y: float, size: float = 0.5,
-        layers: frozenset[str] = frozenset({"F.Cu"})) -> "lint.Pad":
+        layers: frozenset[str] = frozenset({"F.Cu"}), pour: str = "") -> Pad:
     """Return a square pad centred at (x, y)."""
     half = size / 2
-    return lint.Pad(number, net, x, y, (x - half, y - half, x + half, y + half), layers)
+    return Pad(number, net, x, y, (x - half, y - half, x + half, y + half), layers, pour)
 
 
 def part(ref: str, x: float, y: float, nets: tuple[str, ...] = ("A", "B"), rotation: float = 0.0,
-         footprint: str = "C_0402", sheet: str = "/", pitch: float = 1.0) -> "lint.Footprint":
+         footprint: str = "C_0402", sheet: str = "/", pitch: float = 1.0, side: str = "F",
+         value: str = "", text: Text | None = None, pours: tuple[str, ...] = ()) -> Footprint:
     """Return a footprint with pads in a horizontal row centred at (x, y)."""
     start = x - pitch * (len(nets) - 1) / 2
-    pads = tuple(pad(str(i + 1), net, start + i * pitch, y) for i, net in enumerate(nets))
+    pads = tuple(
+        pad(str(i + 1), net, start + i * pitch, y, pour=pours[i] if i < len(pours) else "")
+        for i, net in enumerate(nets)
+    )
     half = pitch * len(nets) / 2
-    return lint.Footprint(ref, footprint, x, y, rotation, "F", sheet, (x - half, y - 0.5, x + half, y + 0.5), pads)
+    return Footprint(ref, footprint, x, y, rotation, side, sheet, (x - half, y - 0.5, x + half, y + 0.5),
+                     pads, value, text)
 
 
-def track(net: str, x1: float, y1: float, x2: float, y2: float, width: float = 0.2) -> "lint.Track":
-    """Return a straight F.Cu track."""
-    return lint.Track(net, "F.Cu", x1, y1, x2, y2, width, lint.distance(x1, y1, x2, y2))
+def track(net: str, x1: float, y1: float, x2: float, y2: float, width: float = 0.2, layer: str = "F.Cu") -> Track:
+    """Return a straight track."""
+    return Track(net, layer, x1, y1, x2, y2, width, distance(x1, y1, x2, y2))
 
 
-def rules(findings: list["lint.Finding"]) -> list[str]:
+def rules(findings: list[Finding]) -> list[str]:
     """Return the rule codes of the findings, sorted."""
     return sorted(f.rule for f in findings)
 
 
 class PlacementTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.config = lint.Config()
+        self.config = Config()
         self.ic = part("U1", 0, 0, ("+3V3", "GND", "SIG"), footprint="QFN", pitch=0.5)
 
     def test_decoupling_capacitor_near_its_pin_passes(self) -> None:
         cap = part("C1", -0.5, 1.5, ("+3V3", "GND"))
-        board = lint.Board((self.ic, cap))
-        self.assertEqual(lint.check_pin_ownership(board, self.config), [])
+        self.assertEqual(placement.check_pin_ownership(Board((self.ic, cap)), self.config), [])
 
     def test_distant_decoupling_capacitor_is_reported(self) -> None:
         cap = part("C1", -0.5, 6.0, ("+3V3", "GND"))
-        findings = lint.check_pin_ownership(lint.Board((self.ic, cap)), self.config)
+        findings = placement.check_pin_ownership(Board((self.ic, cap)), self.config)
         self.assertEqual(rules(findings), ["PL001"])
         self.assertIn("U1 pin 1", findings[0].message)
 
     def test_part_between_capacitor_and_pin_is_reported(self) -> None:
         cap = part("C1", -1.5, 2.5, ("+3V3", "GND"))
         blocker = part("R9", -1.25, 1.25, ("X", "Y"), footprint="R_0402")
-        findings = lint.check_pin_ownership(lint.Board((self.ic, cap, blocker)), self.config)
+        findings = placement.check_pin_ownership(Board((self.ic, cap, blocker)), self.config)
         self.assertIn("R9 in between", findings[0].message)
 
     def test_filter_capacitor_on_a_signal_net_is_not_decoupling(self) -> None:
         cap = part("C1", 0.5, 8.0, ("SIG", "GND"))
-        self.assertEqual(lint.check_pin_ownership(lint.Board((self.ic, cap)), self.config), [])
+        self.assertEqual(placement.check_pin_ownership(Board((self.ic, cap)), self.config), [])
 
     def test_ground_capacitors_do_not_block_and_two_make_a_supply(self) -> None:
         ic = part("U1", 0, 0, ("RAIL", "GND"), footprint="QFN", pitch=0.5)
         near = part("C1", -0.25, 1.2, ("RAIL", "GND"))
         other = part("C2", -1.0, 2.0, ("OTHER", "GND"))
         far = part("C3", -0.25, 2.2, ("RAIL", "GND"))
-        board = lint.Board((ic, near, other, far))
-        self.assertEqual(lint.supply_nets(board, self.config), {"RAIL"})
-        self.assertEqual(lint.check_pin_ownership(board, self.config), [])
+        board = Board((ic, near, other, far))
+        self.assertEqual(placement.supply_nets(board, self.config), {"RAIL"})
+        self.assertEqual(placement.check_pin_ownership(board, self.config), [])
 
     def test_crystal_is_checked_and_oscillator_with_supply_pin_is_skipped(self) -> None:
         ic = part("U1", 0, 0, ("XIN", "XOUT", "+3V3", "EN"), footprint="QFN", pitch=0.5)
         crystal = part("Y1", 0, 9, ("XIN", "GND", "XOUT", "GND"))
         oscillator = part("Y2", 9, 9, ("EN", "GND", "CLK", "+3V3"))
-        board = lint.Board((ic, crystal, oscillator))
-        self.assertEqual([f.subjects for f in lint.check_pin_ownership(board, self.config)], [("Y1", "U1")])
+        findings = placement.check_pin_ownership(Board((ic, crystal, oscillator)), self.config)
+        self.assertEqual([f.subjects for f in findings], [("Y1", "U1")])
+
+    def test_decoupling_capacitor_on_the_other_side_is_reported(self) -> None:
+        same = part("C1", -0.5, 1.5, ("+3V3", "GND"))
+        other = part("C2", -0.5, 1.5, ("+3V3", "GND"), side="B")
+        self.assertEqual(placement.check_decoupling_side(Board((self.ic, same)), self.config), [])
+        self.assertEqual(rules(placement.check_decoupling_side(Board((self.ic, other)), self.config)), ["PL006"])
+
+    def test_protection_part_must_be_nearest_the_connector(self) -> None:
+        connector = part("J1", 0, 0, ("USB_DP",), footprint="USB_C")
+        esd = part("U2", 6, 0, ("USB_DP", "GND"), footprint="SOT-23-6", value="USBLC6-2SC6")
+        resistor = part("R1", 3, 3, ("USB_DP", "MCU_DP"), footprint="R_0402")
+        first = part("R1", 9, 3, ("USB_DP", "MCU_DP"), footprint="R_0402")
+        self.assertEqual(rules(placement.check_esd_order(Board((connector, esd, resistor)), self.config)), ["PL005"])
+        self.assertEqual(placement.check_esd_order(Board((connector, esd, first)), self.config), [])
 
     def test_near_miss_alignment_is_reported_and_exact_alignment_passes(self) -> None:
-        near = lint.Board((part("C1", 0, 0), part("C2", 0.15, 3)))
-        exact = lint.Board((part("C1", 0, 0), part("C2", 0, 3)))
-        self.assertEqual(rules(lint.check_alignment(near, self.config)), ["PL002"])
-        self.assertEqual(lint.check_alignment(exact, self.config), [])
+        near = Board((part("C1", 0, 0), part("C2", 0.15, 3)))
+        exact = Board((part("C1", 0, 0), part("C2", 0, 3)))
+        self.assertEqual(rules(placement.check_alignment(near, self.config)), ["PL002"])
+        self.assertEqual(placement.check_alignment(exact, self.config), [])
 
     def test_rotation_compares_axes_for_plain_passives_and_full_turns_otherwise(self) -> None:
-        flipped = lint.Board((part("R1", 0, 0, rotation=0), part("R2", 0, 2, rotation=180)))
-        turned = lint.Board((part("R1", 0, 0, rotation=0), part("R2", 0, 2, rotation=90)))
-        leds = lint.Board((part("D1", 0, 0, footprint="LED_0603", rotation=0),
-                           part("D2", 0, 2, footprint="LED_0603", rotation=180)))
-        self.assertEqual(lint.check_rotation(flipped, self.config), [])
-        self.assertEqual(rules(lint.check_rotation(turned, self.config)), ["PL003"])
-        self.assertEqual(rules(lint.check_rotation(leds, self.config)), ["PL003"])
+        flipped = Board((part("R1", 0, 0, rotation=0), part("R2", 0, 2, rotation=180)))
+        turned = Board((part("R1", 0, 0, rotation=0), part("R2", 0, 2, rotation=90)))
+        leds = Board((part("D1", 0, 0, footprint="LED_0603", rotation=0),
+                      part("D2", 0, 2, footprint="LED_0603", rotation=180)))
+        self.assertEqual(placement.check_rotation(flipped, self.config), [])
+        self.assertEqual(rules(placement.check_rotation(turned, self.config)), ["PL003"])
+        self.assertEqual(rules(placement.check_rotation(leds, self.config)), ["PL003"])
 
     def test_stranded_part_is_reported(self) -> None:
-        near = lint.Board((self.ic, part("R1", 3, 3, ("SIG", "N1")), part("R2", 4, 3, ("N1", "N2"))))
-        far = lint.Board((self.ic, part("R1", 30, 30, ("SIG", "N1")), part("R2", 0, 4, ("N1", "SIG"))))
-        self.assertEqual(lint.check_stranded(near, self.config), [])
-        reported = {s for f in lint.check_stranded(far, self.config) for s in f.subjects}
+        near = Board((self.ic, part("R1", 3, 3, ("SIG", "N1")), part("R2", 4, 3, ("N1", "N2"))))
+        far = Board((self.ic, part("R1", 30, 30, ("SIG", "N1")), part("R2", 0, 4, ("N1", "SIG"))))
+        self.assertEqual(placement.check_stranded(near, self.config), [])
+        reported = {s for f in placement.check_stranded(far, self.config) for s in f.subjects}
         self.assertIn("R1", reported)
         self.assertNotIn("R2", reported)
 
     def test_metrics_count_crossing_ratsnest_lines(self) -> None:
-        board = lint.Board((part("R1", 0, 0, ("N1", "N2"), pitch=4), part("R2", 0, 4, ("N2", "N1"), pitch=4)))
-        metrics = lint.placement_metrics(board, self.config)
+        board = Board((part("R1", 0, 0, ("N1", "N2"), pitch=4), part("R2", 0, 4, ("N2", "N1"), pitch=4)))
+        metrics = placement.placement_metrics(board, self.config)
         self.assertEqual(metrics["ratsnest_crossings"], 1)
         self.assertEqual(metrics["ratsnest_edges"], 2)
 
 
 class RoutingTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.config = lint.Config()
+        self.config = Config()
         self.parts = (part("R1", 0, 0, ("A", "N")), part("R2", 10, 0, ("N", "B")))
 
-    def board(self, *tracks: "lint.Track", vias: tuple["lint.Via", ...] = ()) -> "lint.Board":
-        return lint.Board(self.parts, tracks, vias)
+    def board(self, *tracks: Track, vias: tuple[Via, ...] = ()) -> Board:
+        return Board(self.parts, tracks, vias)
 
     def test_width_change_inside_a_run_is_reported(self) -> None:
         board = self.board(track("N", 0.5, 0, 5, 0, 0.3), track("N", 5, 0, 9.5, 0, 0.2))
-        self.assertIn("RT001", rules(lint.check_routing_geometry(board, self.config)))
+        self.assertIn("RT001", rules(routing.check_routing_geometry(board, self.config)))
 
     def test_width_change_at_a_via_passes(self) -> None:
-        via = lint.Via("N", 5, 0, 0.6)
-        board = self.board(track("N", 0.5, 0, 5, 0, 0.3), track("N", 5, 0, 9.5, 0, 0.2), vias=(via,))
-        self.assertEqual(lint.check_routing_geometry(board, self.config), [])
+        board = self.board(track("N", 0.5, 0, 5, 0, 0.3), track("N", 5, 0, 9.5, 0, 0.2), vias=(Via("N", 5, 0, 0.6),))
+        self.assertEqual(routing.check_routing_geometry(board, self.config), [])
 
     def test_short_neck_down_into_a_pad_passes_and_narrow_insert_does_not(self) -> None:
         escape = self.board(track("N", 0.5, 0, 1.5, 0, 0.15), track("N", 1.5, 0, 9.5, 0, 0.3))
         insert = self.board(track("N", 0.5, 0, 4, 0, 0.3), track("N", 4, 0, 4.5, 0, 0.15),
                             track("N", 4.5, 0, 9.5, 0, 0.3))
-        self.assertNotIn("RT001", rules(lint.check_routing_geometry(escape, self.config)))
-        self.assertIn("RT001", rules(lint.check_routing_geometry(insert, self.config)))
+        self.assertNotIn("RT001", rules(routing.check_routing_geometry(escape, self.config)))
+        self.assertIn("RT001", rules(routing.check_routing_geometry(insert, self.config)))
 
     def test_chamfered_corner_is_not_a_jog(self) -> None:
         board = self.board(track("N", 0.5, 0, 5, 0), track("N", 5, 0, 5.1, 0.1), track("N", 5.1, 0.1, 5.1, 6),
                            track("N", 5.1, 6, 9.5, 0))
-        self.assertFalse(any("jog" in f.message for f in lint.check_routing_geometry(board, self.config)))
+        self.assertFalse(any("jog" in f.message for f in routing.check_routing_geometry(board, self.config)))
 
     def test_collinear_pieces_are_info_and_jogs_are_warnings(self) -> None:
         straight = self.board(track("N", 0.5, 0, 5, 0), track("N", 5, 0, 9.5, 0))
         jog = self.board(track("N", 0.5, 0, 5, 0), track("N", 5, 0, 5, 0.1), track("N", 5, 0.1, 9.5, 0.1))
-        info = lint.check_routing_geometry(straight, self.config)
+        info = routing.check_routing_geometry(straight, self.config)
         self.assertEqual([(f.rule, f.severity) for f in info], [("RT003", "info")])
-        self.assertTrue(any("jog" in f.message for f in lint.check_routing_geometry(jog, self.config)))
+        self.assertTrue(any("jog" in f.message for f in routing.check_routing_geometry(jog, self.config)))
 
-    def test_acute_corner_is_reported(self) -> None:
-        board = self.board(track("N", 0.5, 0, 5, 3), track("N", 5, 3, 4, 0))
-        self.assertTrue(any("acute" in f.message for f in lint.check_routing_geometry(board, self.config)))
+    def test_acute_and_right_angle_corners(self) -> None:
+        acute = self.board(track("N", 0.5, 0, 5, 3), track("N", 5, 3, 4, 0))
+        square = self.board(track("N", 0.5, 0, 5, 0), track("N", 5, 0, 5, 4), track("N", 5, 4, 9.5, 0))
+        self.assertTrue(any("acute" in f.message for f in routing.check_routing_geometry(acute, self.config)))
+        self.assertIn(("RT006", "info"), [(f.rule, f.severity) for f in routing.check_routing_geometry(square, self.config)])
 
     def test_long_detour_is_reported(self) -> None:
         board = self.board(track("N", 0.5, 0, 0.5, 8), track("N", 0.5, 8, 9.5, 8), track("N", 9.5, 8, 9.5, 0))
-        self.assertEqual(rules(lint.check_detours(board, self.config)), ["RT002"])
+        self.assertEqual(rules(routing.check_detours(board, self.config)), ["RT002"])
+
+
+class FastSignalTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.config = Config()
+        self.parts = (part("U1", 0, 10, ("SPI_CLK", "GND")), part("U2", 20, 10, ("GND", "SPI_CLK")))
+        self.track = track("SPI_CLK", 0.5, 10, 19.5, 10)
+
+    def board(self, copper: dict[str, str], *, vias: tuple[Via, ...] = (), tracks: tuple[Track, ...] = (),
+              outline: tuple[tuple[tuple[float, float], ...], ...] = ()) -> Board:
+        def copper_at(layer: str, x: float, y: float) -> str | None:
+            for span, net in copper.items():
+                low, high = (float(v) for v in span.split(":"))
+                if layer == "B.Cu" and low <= x < high:
+                    return net
+            return None
+        return Board(self.parts, tracks or (self.track,), vias, copper_at=copper_at, outline=outline)
+
+    def test_reference_gap_and_split_are_reported(self) -> None:
+        solid = self.board({"-99:99": "GND"})
+        gap = self.board({"-99:8": "GND", "9:99": "GND"})
+        split = self.board({"-99:10": "GND", "10:99": "+3V3"})
+        self.assertEqual(routing.check_reference(solid, self.config), [])
+        self.assertIn("without reference", routing.check_reference(gap, self.config)[0].message)
+        self.assertIn("GND to +3V3", routing.check_reference(split, self.config)[0].message)
+
+    def test_reference_rule_is_skipped_without_zone_data(self) -> None:
+        self.assertEqual(routing.check_reference(Board(self.parts, (self.track,)), self.config), [])
+
+    def test_layer_change_needs_a_nearby_ground_via(self) -> None:
+        tracks = (track("SPI_CLK", 0.5, 10, 10, 10), track("SPI_CLK", 10, 10, 19.5, 10, layer="B.Cu"))
+        signal = Via("SPI_CLK", 10, 10, 0.6)
+        stitched = self.board({}, tracks=tracks, vias=(signal, Via("GND", 11, 10, 0.6)))
+        missing = self.board({}, tracks=tracks, vias=(signal, Via("GND", 15, 10, 0.6)))
+        self.assertEqual(routing.check_stitching(stitched, self.config), [])
+        self.assertEqual(rules(routing.check_stitching(missing, self.config)), ["RT005"])
+
+    def test_layer_change_sharing_a_reference_layer_passes(self) -> None:
+        tracks = (track("SPI_CLK", 0.5, 10, 10, 10), track("SPI_CLK", 10, 10, 19.5, 10, layer="In2.Cu"))
+        board = Board(self.parts, tracks, (Via("SPI_CLK", 10, 10, 0.6),),
+                      copper_layers=("F.Cu", "In1.Cu", "In2.Cu", "B.Cu"))
+        self.assertEqual(routing.check_stitching(board, self.config), [])
+
+    def test_capacitor_closes_the_return_over_a_power_plane(self) -> None:
+        tracks = (track("SPI_CLK", 0.5, 10, 10, 10), track("SPI_CLK", 10, 10, 19.5, 10, layer="B.Cu"))
+        cap = part("C1", 11, 11, ("+3V3", "GND"))
+        board = Board((*self.parts, cap), tracks, (Via("SPI_CLK", 10, 10, 0.6),),
+                      copper_at=lambda layer, x, y: "+3V3" if layer == "F.Cu" else "GND")
+        self.assertEqual(routing.check_stitching(board, self.config), [])
+
+    def test_fast_signal_near_the_edge_is_reported(self) -> None:
+        wide = ((-5.0, -5.0), (25.0, -5.0), (25.0, 25.0), (-5.0, 25.0))
+        tight = ((-5.0, 8.5), (25.0, 8.5), (25.0, 25.0), (-5.0, 25.0))
+        self.assertEqual(routing.check_edge_distance(self.board({}, outline=(wide,)), self.config), [])
+        self.assertEqual(rules(routing.check_edge_distance(self.board({}, outline=(tight,)), self.config)), ["RT007"])
+
+    def test_slow_nets_are_not_checked(self) -> None:
+        slow = track("LED_EN", 0.5, 10, 19.5, 10)
+        board = Board(self.parts, (slow,), copper_at=lambda layer, x, y: None)
+        self.assertEqual(routing.check_reference(board, self.config), [])
+
+
+class PowerAndDecouplingTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.config = Config()
+        self.ic = part("U1", 0, 0, ("+3V3", "GND"), footprint="QFN", pitch=0.5)
+
+    def test_decoupling_ground_needs_a_via_pour_or_direct_track(self) -> None:
+        cap = part("C1", -0.25, 1.5, ("+3V3", "GND"))
+        poured = part("C1", -0.25, 1.5, ("+3V3", "GND"), pours=("", "solid"))
+        direct = (track("GND", 0.25, 1.5, 0.25, 0),)
+        self.assertEqual(rules(routing.check_decoupling_vias(Board((self.ic, cap)), self.config)), ["RT008"])
+        via = Board((self.ic, cap), vias=(Via("GND", 1.0, 1.5, 0.6),))
+        self.assertEqual(routing.check_decoupling_vias(via, self.config), [])
+        self.assertEqual(routing.check_decoupling_vias(Board((self.ic, poured)), self.config), [])
+        self.assertEqual(routing.check_decoupling_vias(Board((self.ic, cap), direct), self.config), [])
+
+    def test_wide_supply_track_needs_more_than_one_via(self) -> None:
+        load = (self.ic, part("U2", 10, 0, ("+5V", "GND")))
+        wide = (track("+5V", 9.5, 0, 5, 0, 0.8),)
+        single = Board(load, wide, (Via("+5V", 5, 0, 0.6),))
+        double = Board(load, wide, (Via("+5V", 5, 0, 0.6), Via("+5V", 5, 1, 0.6)))
+        self.assertEqual(rules(routing.check_power_vias(single, self.config)), ["PW001"])
+        self.assertEqual(routing.check_power_vias(double, self.config), [])
+
+    def test_unequal_pad_connections_of_small_passives(self) -> None:
+        equal = Board((part("R1", 0, 0, ("N1", "N2"), footprint="R_0402"),),
+                      (track("N1", -0.5, 0, -3, 0, 0.2), track("N2", 0.5, 0, 3, 0, 0.2)))
+        unequal = Board((part("R1", 0, 0, ("N1", "N2"), footprint="R_0402"),),
+                        (track("N1", -0.5, 0, -3, 0, 0.2), track("N2", 0.5, 0, 3, 0, 0.6)))
+        poured = Board((part("C1", 0, 0, ("+3V3", "GND"), footprint="C_0402", pours=("", "solid")),))
+        self.assertEqual(assembly.check_tombstoning(equal, self.config), [])
+        self.assertEqual(rules(assembly.check_tombstoning(unequal, self.config)), ["MF001"])
+        self.assertIn("solid pour", assembly.check_tombstoning(poured, self.config)[0].message)
+
+
+class AssemblyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.config = Config()
+
+    def test_hidden_designator_is_reported(self) -> None:
+        hidden = part("R1", 0, 0, text=Text("F.Silkscreen", False, (-0.5, 1.0, 0.5, 1.8)))
+        self.assertEqual(rules(assembly.check_hidden_designators(Board((hidden,)), self.config)), ["MK001"])
+
+    def test_designator_beside_its_part_passes(self) -> None:
+        good = part("R1", 0, 0, text=Text("F.Silkscreen", True, (-0.5, 0.7, 0.5, 1.5)))
+        self.assertEqual(assembly.check_designator_placement(Board((good,)), self.config), [])
+
+    def test_designator_far_on_other_side_or_nearer_another_part(self) -> None:
+        far = part("R1", 0, 0, text=Text("F.Silkscreen", True, (-0.5, 3.0, 0.5, 3.8)))
+        back = part("R1", 0, 0, text=Text("B.Silkscreen", True, (-0.5, 0.7, 0.5, 1.5)))
+        neighbour = part("R2", 0, 4.4)
+        self.assertIn("nearer to R2", assembly.check_designator_placement(Board((far, neighbour)), self.config)[0].message)
+        self.assertIn("on the back", assembly.check_designator_placement(Board((back,)), self.config)[0].message)
+
+    def test_testpoint_needs_ground_nearby_and_a_large_enough_pad(self) -> None:
+        def testpoint(ref: str, x: float, net: str, size: float = 1.0) -> Footprint:
+            return Footprint(ref, "TestPoint_Pad", x, 0, 0, "F", "/", (x - 0.6, -0.6, x + 0.6, 0.6),
+                             (pad("1", net, x, 0, size),))
+        signal, ground, far_ground = testpoint("TP1", 0, "SIG"), testpoint("TP2", 5, "GND"), testpoint("TP2", 30, "GND")
+        self.assertEqual(assembly.check_testpoints(Board((signal, ground)), self.config), [])
+        self.assertEqual(rules(assembly.check_testpoints(Board((signal, far_ground)), self.config)), ["TP001"])
+        small = Board((testpoint("TP1", 0, "SIG", 0.5), ground))
+        self.assertEqual(rules(assembly.check_testpoints(small, self.config)), ["TP002"])
+
+    def test_missing_mounting_holes_are_info(self) -> None:
+        bare = Board((part("R1", 0, 0),))
+        held = Board((part("R1", 0, 0), part("H1", 5, 5, ("",), footprint="MountingHole_3.2mm_M3")))
+        self.assertEqual([(f.rule, f.severity) for f in assembly.check_mounting(bare, self.config)], [("MH001", "info")])
+        self.assertEqual(assembly.check_mounting(held, self.config), [])
 
 
 class ConfigAndCliTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.board = lint.Board((part("C1", 0, 0), part("C2", 0.15, 3)))
+        self.board = Board((part("C1", 0, 0), part("C2", 0.15, 3), part("H1", 9, 9, ("",), footprint="MountingHole")))
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
 
@@ -176,28 +324,34 @@ class ConfigAndCliTests(unittest.TestCase):
     def run_cli(self, *args: str) -> tuple[int, str]:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            code = lint.main(["board.kicad_pcb", *args], loader=lambda _: self.board)
+            code = cli.main(["board.kicad_pcb", *args], loader=lambda path, refill: self.board)
         return code, out.getvalue()
 
+    def test_every_rule_code_is_registered(self) -> None:
+        sources = "".join(p.read_text(encoding="utf-8") for p in (scripts / "pcblint").glob("*.py"))
+        used = {code for code in cli.RULES if f'"{code}"' in sources.replace(f'"{code}": ', "")}
+        self.assertEqual(used, set(cli.RULES))
+
     def test_ignore_with_reason_suppresses_matching_findings(self) -> None:
-        config = lint.load_config(self.write("a.toml", '[[ignore]]\nrule = "PL002"\nsubjects = ["C*"]\nreason = "Test"\n'))
-        self.assertEqual(lint.lint(self.board, config), [])
+        config = cli.load_config(self.write("a.toml", '[[ignore]]\nrule = "PL002"\nsubjects = ["C*"]\nreason = "Test"\n'))
+        self.assertEqual(cli.lint(self.board, config), [])
 
     def test_ignore_without_reason_and_unknown_setting_are_errors(self) -> None:
         with self.assertRaises(ValueError):
-            lint.load_config(self.write("b.toml", '[[ignore]]\nrule = "PL002"\nsubjects = ["C1"]\n'))
+            cli.load_config(self.write("b.toml", '[[ignore]]\nrule = "PL002"\nsubjects = ["C1"]\n'))
         with self.assertRaises(ValueError):
-            lint.load_config(self.write("c.toml", "near_mis_mm = 0.2\n"))
+            cli.load_config(self.write("c.toml", "near_mis_mm = 0.2\n"))
+        with self.assertRaises(ValueError):
+            cli.load_config(self.write("c2.toml", 'stranded_mm = "far"\n'))
 
     def test_example_config_matches_the_defaults(self) -> None:
-        example = script.parents[1] / "assets/pcblint.toml"
-        self.assertEqual(lint.load_config(example), lint.Config())
+        self.assertEqual(cli.load_config(scripts.parent / "assets/pcblint.toml"), Config())
 
     def test_disable_and_thresholds_apply(self) -> None:
-        disabled = lint.load_config(self.write("d.toml", 'disable = ["PL002"]\n'))
-        strict = lint.load_config(self.write("e.toml", "near_miss_mm = 0.1\n"))
-        self.assertEqual(lint.lint(self.board, disabled), [])
-        self.assertEqual(lint.lint(self.board, strict), [])
+        disabled = cli.load_config(self.write("d.toml", 'disable = ["PL002"]\n'))
+        strict = cli.load_config(self.write("e.toml", "near_miss_mm = 0.1\n"))
+        self.assertEqual(cli.lint(self.board, disabled), [])
+        self.assertEqual(cli.lint(self.board, strict), [])
 
     def test_cli_exit_codes_json_output_and_baseline(self) -> None:
         code, out = self.run_cli("--format", "json")
@@ -208,10 +362,10 @@ class ConfigAndCliTests(unittest.TestCase):
         self.assertEqual(self.run_cli("--baseline", str(baseline))[0], 0)
 
     def test_missing_pcbnew_exits_with_2(self) -> None:
-        def no_pcbnew(_: Path) -> "lint.Board":
+        def no_pcbnew(path: Path, refill: bool) -> Board:
             raise ModuleNotFoundError("pcbnew")
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            self.assertEqual(lint.main(["x.kicad_pcb"], loader=no_pcbnew), 2)
+            self.assertEqual(cli.main(["x.kicad_pcb"], loader=no_pcbnew), 2)
         self.assertIn("bundled Python", err.getvalue())
 
 

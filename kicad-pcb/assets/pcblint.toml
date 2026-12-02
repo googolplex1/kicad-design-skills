@@ -8,8 +8,20 @@ disable = []
 # Net-name patterns (Python regular expressions, case-insensitive).
 ground_nets = "^(GND|AGND|DGND|PGND|GNDA|GNDD|GNDPWR|VSS|0V)$"
 supply_nets = "^\\+|^-\\d|^V(CC|DD|BUS|BAT|IN|SYS)|\\d+V\\d*|PWR|SUPPLY"
-# References of parts whose pins own decoupling capacitors and crystals.
-owner_refs = "^U\\d"
+# Nets with fast edges, by name or by net class (RT004, RT005, RT007).
+fast_nets = "CLK|SCK|XIN|XOUT|XTAL|USB_?D|D[+-]$|_D[PMN]$|QSPI|SDIO|MOSI|MISO|_RF|RF_"
+fast_netclasses = ["USB", "RF", "HighSpeed", "Fast", "Clock"]
+
+# Reference and part patterns (regular expressions).
+owner_refs = "^U\\d"            # parts whose pins own decoupling capacitors and crystals
+connector_refs = "^(J|P|CN|USB)\\d"
+testpoint_refs = "^TP\\d"
+# Protection parts, matched against value and footprint name (PL005).
+esd_parts = "TVS|ESD|USBLC|TPD\\d|PESD|SRV05|SMBJ|SMAJ|PRTR|RCLAMP|IP4\\d"
+# Mounting holes, matched against reference and footprint name (MH001).
+mounting_holes = "MountingHole|^H\\d|^MH\\d"
+# Footprint names of passives small enough to tombstone (MF001).
+small_passives = "0201|0402|0603"
 # Reference prefixes checked for stranded placement (PL004).
 stranded_prefixes = ["R", "C", "L", "FB", "D"]
 
@@ -21,13 +33,26 @@ row_search_mm = 8.0         # PL002: how far apart two parts of a row may be
 neighbour_mm = 4.0          # PL003: centre distance of neighbouring parts
 stranded_mm = 10.0          # PL004: distance to the nearest connection
 max_ratsnest_pads = 16      # nets with more pads are left out of ratsnest metrics
-escape_mm = 1.5             # RT001: longest narrow section accepted into a pad
 detour_ratio = 1.6          # RT002: routed length divided by direct distance
 detour_min_excess_mm = 3.0  # RT002: smallest extra length worth reporting
+escape_mm = 1.5             # RT001: longest narrow section accepted into a pad
 jog_mm = 0.25               # RT003: longest piece counted as a jog
+sample_mm = 0.25            # RT004, RT007: spacing of points checked along a track
+launch_mm = 0.6             # RT004, RT005, RT007: area around own pads and vias left unchecked
+reference_gap_mm = 0.5      # RT004: longest run without reference copper
+stitch_mm = 2.0             # RT005: distance to a ground via at a layer change
+edge_fast_mm = 3.0          # RT007: distance of fast tracks from the board edge
+decoupling_via_mm = 1.0     # RT008: distance from a decoupling ground pad to a ground via
+power_track_mm = 0.5        # PW001: supply tracks this wide count as power tracks
+via_group_mm = 1.5          # PW001: vias this close together count as one layer change
+tombstone_ratio = 2.0       # MF001: track-width ratio between the two pads
+designator_gap_mm = 1.0     # MK002: gap from a designator to its part
+designator_margin_mm = 0.25 # MK002: how much nearer another part must be to count
+testpoint_ground_mm = 10.0  # TP001: distance to the nearest ground probe point
+testpoint_min_mm = 0.8      # TP002: smallest test pad
 
 # Accepted findings. Subjects are references or net names; * and ? match.
 # [[ignore]]
-# rule = "PL004"
-# subjects = ["J4*"]
-# reason = "Jumper headers sit at the board centre for probe access."
+# rule = "MK001"
+# subjects = ["R*", "C*", "L*", "TP*"]
+# reason = "Passives are placed from the interactive HTML BOM; see the assembly notes."

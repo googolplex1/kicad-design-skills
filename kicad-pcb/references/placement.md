@@ -82,9 +82,10 @@ unexplained difference.
 ## Placement review
 
 Run this review before routing and after any placement change. The
-[PCB linter](pcb-lint.md) measures pin ownership, alignment, rotation,
-stranded parts and ratsnest crossings; the other rows need inspection. Record
-the measured values in the project notes. A screenshot alone does not pass it.
+[PCB linter](pcb-lint.md) measures pin ownership, protection order,
+alignment, rotation, stranded parts and ratsnest crossings; the other rows
+need inspection. Record the measured values in the project notes. A
+screenshot alone does not pass it.
 
 | Check | Measure | Accept |
 | --- | --- | --- |

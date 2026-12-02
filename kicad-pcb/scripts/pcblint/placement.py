@@ -1,0 +1,317 @@
+"""Placement rules PL001-PL006 and ratsnest metrics."""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
+import heapq
+import re
+from typing import Any
+
+from .geometry import distance, rect_gap, segment_hits_rect, segments_cross
+from .model import Board, Config, Finding, Footprint, Pad
+
+NON_POLARIZED_PREFIXES = ("R", "C", "L", "FB")
+POLARIZED_FOOTPRINT_HINTS = ("CP_", "Polarized", "LED", "D_")
+
+
+def prefix(ref: str) -> str:
+    """Return the letters of a reference designator, such as ``C`` for C12."""
+    match = re.match(r"[A-Za-z]+", ref)
+    return match.group(0).upper() if match else ""
+
+
+def ground_cap_pad(fp: Footprint, config: Config) -> Pad | None:
+    """Return the non-ground pad of a two-pad capacitor to ground, else None."""
+    if prefix(fp.ref) != "C" or len(fp.pads) != 2 or not all(p.net for p in fp.pads):
+        return None
+    grounded = [config.is_ground(p.net) for p in fp.pads]
+    return fp.pads[grounded.index(False)] if grounded.count(True) == 1 else None
+
+
+def supply_nets(board: Board, config: Config) -> set[str]:
+    """Return nets treated as supplies: by name, by zone, or by two or more ground capacitors."""
+    cap_count: dict[str, int] = {}
+    nets: set[str] = set()
+    for fp in board.footprints:
+        cap_pad = ground_cap_pad(fp, config)
+        if cap_pad:
+            cap_count[cap_pad.net] = cap_count.get(cap_pad.net, 0) + 1
+        nets.update(p.net for p in fp.pads if p.net)
+    return {
+        net for net in nets
+        if not config.is_ground(net) and (
+            re.search(config.supply_nets, net.rsplit("/", 1)[-1], re.IGNORECASE)
+            or net in board.zone_nets or cap_count.get(net, 0) >= 2
+        )
+    }
+
+
+def owner_pads(board: Board, config: Config, net: str, exclude: str) -> list[tuple[Footprint, Pad]]:
+    """Return pads of owner parts (ICs) on ``net``, excluding footprint ``exclude``."""
+    return [
+        (fp, pad)
+        for fp in board.footprints
+        if fp.ref != exclude and re.search(config.owner_refs, fp.ref)
+        for pad in fp.pads
+        if pad.net == net
+    ]
+
+
+@dataclass(frozen=True)
+class Ownership:
+    """A pin-owned part, its pad, the owning part and pin, and their pad gap."""
+
+    part: Footprint
+    pad: Pad
+    owner: Footprint
+    pin: Pad
+    gap: float
+    role: str
+    limit: float
+
+
+def ownerships(board: Board, config: Config) -> Iterator[Ownership]:
+    """Yield decoupling capacitors and crystals with their nearest owner pin.
+
+    A capacitor counts as decoupling when its non-ground net is a supply net.
+    A crystal counts when no pad is on a supply; oscillators with a supply pin
+    drive their output and are skipped.
+    """
+    supplies = supply_nets(board, config)
+    for fp in board.footprints:
+        cap_pad = ground_cap_pad(fp, config)
+        if cap_pad and cap_pad.net in supplies:
+            candidates, limit, role = [cap_pad], config.decoupling_max_mm, "decouples"
+        elif prefix(fp.ref) == "Y" and not any(p.net in supplies for p in fp.pads):
+            candidates = [p for p in fp.pads if p.net and not config.is_ground(p.net)]
+            limit, role = config.crystal_max_mm, "clocks"
+        else:
+            continue
+        options = [
+            (rect_gap(own.bbox, pin.bbox), own, owner, pin)
+            for own in candidates
+            for owner, pin in owner_pads(board, config, own.net, fp.ref)
+        ]
+        if options:
+            gap, own, owner, pin = min(options, key=lambda o: o[0])
+            yield Ownership(fp, own, owner, pin, gap, role, limit)
+
+
+def _blockers(board: Board, config: Config, seg: tuple[float, float, float, float],
+              skip: set[str], net: str) -> list[str]:
+    """Return parts between two points, other than same-net parts and ground capacitors."""
+    return [
+        fp.ref for fp in board.footprints
+        if fp.ref not in skip and not any(pad.net == net for pad in fp.pads)
+        and not ground_cap_pad(fp, config) and segment_hits_rect(seg, fp.bbox)
+    ]
+
+
+def check_pin_ownership(board: Board, config: Config) -> list[Finding]:
+    """PL001: decoupling capacitors and crystals sit next to the pins they serve."""
+    findings = []
+    for o in ownerships(board, config):
+        subjects = (o.part.ref, o.owner.ref)
+        if o.gap > config.unowned_mm:
+            findings.append(Finding(
+                "PL001", "info", subjects,
+                f"{o.part.ref} on {o.pad.net} is {o.gap:.1f} mm from the nearest IC pin "
+                f"({o.owner.ref} pin {o.pin.number}); record which part it serves",
+                o.part.x, o.part.y,
+            ))
+            continue
+        between = _blockers(board, config, (o.pad.x, o.pad.y, o.pin.x, o.pin.y),
+                            {o.part.ref, o.owner.ref}, o.pad.net)
+        if o.gap > o.limit or between:
+            detail = f"; {', '.join(between)} in between" if between else ""
+            findings.append(Finding(
+                "PL001", "warning", subjects,
+                f"{o.part.ref} {o.role} {o.owner.ref} pin {o.pin.number} ({o.pad.net}) with a "
+                f"{o.gap:.2f} mm pad gap, limit {o.limit:.1f} mm{detail}",
+                o.part.x, o.part.y,
+            ))
+    return findings
+
+
+def check_decoupling_side(board: Board, config: Config) -> list[Finding]:
+    """PL006: a decoupling capacitor sits on the same side as its IC."""
+    return [
+        Finding(
+            "PL006", "warning", (o.part.ref, o.owner.ref),
+            f"{o.part.ref} decouples {o.owner.ref} from the other side of the board",
+            o.part.x, o.part.y,
+        )
+        for o in ownerships(board, config)
+        if o.role == "decouples" and o.gap <= config.unowned_mm and o.part.side != o.owner.side
+    ]
+
+
+def _orientation_key(fp: Footprint) -> int:
+    """Return rotation as an axis for non-polarized two-pad parts, else in full."""
+    rotation = round(fp.rotation) % 360
+    polarized = any(hint in fp.footprint for hint in POLARIZED_FOOTPRINT_HINTS)
+    if len(fp.pads) == 2 and prefix(fp.ref) in NON_POLARIZED_PREFIXES and not polarized:
+        return rotation % 180
+    return rotation
+
+
+def _same_type_pairs(board: Board, reach: float) -> Iterable[tuple[Footprint, Footprint]]:
+    """Yield pairs of footprints of one type on one side within ``reach``."""
+    groups: dict[tuple[str, str], list[Footprint]] = {}
+    for fp in board.footprints:
+        if fp.pads:
+            groups.setdefault((fp.footprint, fp.side), []).append(fp)
+    for members in groups.values():
+        members.sort(key=lambda f: f.x)
+        for i, a in enumerate(members):
+            for b in members[i + 1:]:
+                if b.x - a.x > reach:
+                    break
+                if distance(a.x, a.y, b.x, b.y) <= reach:
+                    yield a, b
+
+
+def check_alignment(board: Board, config: Config) -> list[Finding]:
+    """PL002: parts of one type in a row share one coordinate exactly."""
+    findings = []
+    for a, b in _same_type_pairs(board, config.row_search_mm):
+        dx, dy = abs(a.x - b.x), abs(a.y - b.y)
+        for offset, other, axis in ((dx, dy, "x"), (dy, dx, "y")):
+            if 0.001 < offset <= config.near_miss_mm and other > offset:
+                findings.append(Finding(
+                    "PL002", "warning", tuple(sorted((a.ref, b.ref))),
+                    f"{a.ref} and {b.ref} ({a.footprint}) are {offset:.3f} mm out of line in {axis}",
+                    (a.x + b.x) / 2, (a.y + b.y) / 2,
+                ))
+    return findings
+
+
+def check_rotation(board: Board, config: Config) -> list[Finding]:
+    """PL003: neighbouring parts of one type share one rotation."""
+    return [
+        Finding(
+            "PL003", "warning", tuple(sorted((a.ref, b.ref))),
+            f"{a.ref} at {a.rotation:.0f}° and {b.ref} at {b.rotation:.0f}° ({a.footprint}) "
+            f"are neighbours with different rotations",
+            (a.x + b.x) / 2, (a.y + b.y) / 2,
+        )
+        for a, b in _same_type_pairs(board, config.neighbour_mm)
+        if _orientation_key(a) != _orientation_key(b)
+    ]
+
+
+def signal_nets(board: Board, config: Config) -> dict[str, list[tuple[Footprint, Pad]]]:
+    """Return nets that show as ratsnest lines: not ground, zone or huge nets."""
+    nets: dict[str, list[tuple[Footprint, Pad]]] = {}
+    for fp in board.footprints:
+        for pad in fp.pads:
+            if pad.net and not pad.net.startswith("unconnected-"):
+                nets.setdefault(pad.net, []).append((fp, pad))
+    return {
+        net: members for net, members in nets.items()
+        if not config.is_ground(net) and net not in board.zone_nets
+        and 2 <= len(members) <= config.max_ratsnest_pads
+    }
+
+
+def check_stranded(board: Board, config: Config) -> list[Finding]:
+    """PL004: a small part is near at least one of the parts it connects to."""
+    nets = signal_nets(board, config)
+    findings = []
+    for fp in board.footprints:
+        if not 2 <= len(fp.pads) <= 4 or prefix(fp.ref) not in config.stranded_prefixes:
+            continue
+        nearest = [
+            min(distance(pad.x, pad.y, o[1].x, o[1].y) for o in others)
+            for pad in fp.pads
+            if (others := [o for o in nets.get(pad.net, []) if o[0].ref != fp.ref])
+        ]
+        if nearest and min(nearest) > config.stranded_mm:
+            findings.append(Finding(
+                "PL004", "warning", (fp.ref,),
+                f"{fp.ref} is {min(nearest):.1f} mm from its nearest connection, "
+                f"limit {config.stranded_mm:.1f} mm",
+                fp.x, fp.y,
+            ))
+    return findings
+
+
+def check_esd_order(board: Board, config: Config) -> list[Finding]:
+    """PL005: on a connector net, the protection part is the part nearest the connector."""
+    def is_esd(fp: Footprint) -> bool:
+        return re.search(config.esd_parts, f"{fp.value} {fp.footprint}", re.IGNORECASE) is not None
+
+    def is_connector(fp: Footprint) -> bool:
+        return re.search(config.connector_refs, fp.ref) is not None
+
+    findings = []
+    for esd in (fp for fp in board.footprints if is_esd(fp)):
+        for pad in esd.pads:
+            if not pad.net or config.is_ground(pad.net):
+                continue
+            members = [(fp, p) for fp in board.footprints for p in fp.pads if p.net == pad.net]
+            connectors = [(fp, p) for fp, p in members if is_connector(fp)]
+            if not connectors:
+                continue
+            conn, cpad = min(connectors, key=lambda c: distance(c[1].x, c[1].y, pad.x, pad.y))
+            reach = distance(cpad.x, cpad.y, pad.x, pad.y)
+            closer = sorted({
+                fp.ref for fp, p in members
+                if fp.ref != esd.ref and not is_connector(fp) and not is_esd(fp)
+                and distance(cpad.x, cpad.y, p.x, p.y) < reach
+            })
+            if closer:
+                findings.append(Finding(
+                    "PL005", "warning", (esd.ref, pad.net),
+                    f"{esd.ref} protects {pad.net}, but {', '.join(closer)} {'sits' if len(closer) == 1 else 'sit'} nearer to "
+                    f"{conn.ref} pin {cpad.number} than its {reach:.1f} mm",
+                    pad.x, pad.y,
+                ))
+    return findings
+
+
+def ratsnest(board: Board, config: Config) -> list[tuple[str, Footprint, Pad, Footprint, Pad]]:
+    """Return minimum-spanning-tree ratsnest edges of the signal nets."""
+    edges = []
+    for net, members in sorted(signal_nets(board, config).items()):
+        seen = {0}
+        heap = [(distance(members[0][1].x, members[0][1].y, m[1].x, m[1].y), 0, j)
+                for j, m in enumerate(members) if j]
+        heapq.heapify(heap)
+        while heap and len(seen) < len(members):
+            _, i, j = heapq.heappop(heap)
+            if j in seen:
+                continue
+            seen.add(j)
+            edges.append((net, members[i][0], members[i][1], members[j][0], members[j][1]))
+            for k, m in enumerate(members):
+                if k not in seen:
+                    heapq.heappush(heap, (distance(members[j][1].x, members[j][1].y, m[1].x, m[1].y), j, k))
+    return edges
+
+
+def placement_metrics(board: Board, config: Config) -> dict[str, Any]:
+    """Return ratsnest length and crossing counts, overall and per sheet."""
+    edges = ratsnest(board, config)
+    segs = [(e[2].x, e[2].y, e[4].x, e[4].y) for e in edges]
+    sheet_of = [e[1].sheet if e[1].sheet == e[3].sheet else "(between sheets)" for e in edges]
+    per_sheet: dict[str, dict[str, float]] = {}
+    for sheet, seg in zip(sheet_of, segs):
+        entry = per_sheet.setdefault(sheet, {"edges": 0, "length_mm": 0.0, "crossings": 0})
+        entry["edges"] += 1
+        entry["length_mm"] += distance(*seg)
+    crossings = 0
+    for i, a in enumerate(segs):
+        for j in range(i + 1, len(segs)):
+            if edges[i][0] != edges[j][0] and segments_cross(a, segs[j]):
+                crossings += 1
+                per_sheet[sheet_of[i]]["crossings"] += 1
+    for entry in per_sheet.values():
+        entry["length_mm"] = round(entry["length_mm"], 1)
+    return {
+        "ratsnest_edges": len(edges),
+        "ratsnest_length_mm": round(sum(distance(*s) for s in segs), 1),
+        "ratsnest_crossings": crossings,
+        "per_sheet": dict(sorted(per_sheet.items())),
+    }
