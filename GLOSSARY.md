@@ -1,0 +1,16 @@
+# Glossary
+
+Terms with a settled meaning in these skills.
+
+| Term | Meaning |
+| --- | --- |
+| Anchor part | The part placed first in a functional block, usually the one with the most connections, such as an MCU or converter IC. The block is arranged around it. |
+| Canary rule | A custom DRC rule that always produces a violation. If it does not appear in the report, KiCad did not load the rule file. |
+| Finding | One reported issue from DRC or the PCB linter. It has a rule code, a location and a message. |
+| Floorplan | The assignment of functional blocks to board regions before individual parts are placed. |
+| Hot loop | The current loop in a switching converter that carries switched current, such as the input capacitor and both switches of a buck converter. |
+| Pin-owned part | A part that serves one specific pin, such as a decoupling capacitor, feedback divider, crystal, series resistor or ESD diode. It belongs next to that pin. |
+| Placement review | The measured check of a placement before routing: pin ownership, ratsnest crossings and length, signal flow, rotation and alignment. |
+| Project brief | The one project-level record of constraints and preferences, reused through schematic, PCB and ordering. |
+| Reference plane | The copper area, usually ground, that carries a signal's return current directly under its trace. |
+| Run | A continuous routed path between meaningful endpoints such as pads, vias and branch points. Not a single KiCad track segment, and not a whole net. |

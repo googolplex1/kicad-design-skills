@@ -53,7 +53,8 @@ behave differently.
 | `sch edit symbol add` clones a sibling symbol with its rotation and field positions. `set-property` cannot create a field that the symbol does not have. | Check the new instance and its fields after adding it. |
 | Pin 1 of a through-hole header has a square pad. Its corners, not a radius, set the clearance to a nearby diagonal track. | A circular estimate of the pad can pass where DRC fails. |
 | DRC run on a board copied outside its project reports footprint-library issues, because the project library table is not found. | Those reports are not board defects. |
-
+| A `.kicad_dru` file with an unknown constraint was ignored as a whole. `kicad-cli pcb drc` printed no error and exited with 0. | The canary check in the PCB skill's KiCad rules reference detects this. |
+| With one `creepage` constraint in the rule file, DRC of a 4-layer board with 318 footprints took about 190 s instead of 3 s, although no net matched the rule's condition. | Keep creepage rules out of boards without hazardous nets. |
 ## Platform boundaries
 
 Use the host's supported shell and discover tools rather than hardcoding an

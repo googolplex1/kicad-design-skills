@@ -5,3 +5,6 @@ __pycache__/
 .DS_Store
 *.kicad_prl
 *.lck
+
+# Local test copies of real boards
+.scratch/
