@@ -6,7 +6,7 @@
 disable = []
 
 # Net-name patterns (Python regular expressions, case-insensitive).
-ground_nets = "^(GND|AGND|DGND|PGND|GNDA|GNDD|GNDPWR|VSS|0V)$"
+ground_nets = '^(GND\w*|[ADPS]GND\w*|VSS\w*|0V)$'
 supply_nets = "^\\+|^-\\d|^V(CC|DD|BUS|BAT|IN|SYS)|\\d+V\\d*|PWR|SUPPLY"
 # Nets with fast edges, by name or by net class (RT004, RT005, RT007).
 fast_nets = "CLK|SCK|XIN|XOUT|XTAL|USB_?D|D[+-]$|_D[PMN]$|QSPI|SDIO|MOSI|MISO|_RF|RF_"
@@ -46,7 +46,7 @@ decoupling_via_mm = 1.0     # RT008: distance from a decoupling ground pad to a 
 power_track_mm = 0.5        # PW001: supply tracks this wide count as power tracks
 via_group_mm = 1.5          # PW001: vias this close together count as one layer change
 tombstone_ratio = 2.0       # MF001: track-width ratio between the two pads
-designator_gap_mm = 1.0     # MK002: gap from a designator to its part
+designator_gap_mm = 2.0     # MK002: gap from a designator to its part
 designator_margin_mm = 0.25 # MK002: how much nearer another part must be to count
 testpoint_ground_mm = 10.0  # TP001: distance to the nearest ground probe point
 testpoint_min_mm = 0.8      # TP002: smallest test pad

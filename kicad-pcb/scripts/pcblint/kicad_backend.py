@@ -79,7 +79,7 @@ def load_board(path: Path, refill: bool = True) -> Board:
     footprints = []
     for fp in board.GetFootprints():
         ref = str(fp.GetReference())
-        if ref.startswith(("#", "REF")):
+        if ref.startswith("#"):
             continue
         side = "B" if fp.IsFlipped() else "F"
         courtyard = fp.GetCourtyard(pcbnew.B_CrtYd if side == "B" else pcbnew.F_CrtYd)
@@ -98,7 +98,7 @@ def load_board(path: Path, refill: bool = True) -> Board:
         footprints.append(Footprint(
             ref, str(fp.GetFPID().GetLibItemName()), _mm(fp.GetPosition().x), _mm(fp.GetPosition().y),
             float(fp.GetOrientationDegrees()) % 360, side, str(fp.GetSheetname()), _rect(box), tuple(pads),
-            str(fp.GetValue()), text,
+            str(fp.GetValue()), text, not fp.IsExcludedFromBOM(),
         ))
 
     tracks, vias = [], []

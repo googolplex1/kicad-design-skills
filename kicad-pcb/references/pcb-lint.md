@@ -65,14 +65,22 @@ hides their ratsnest once zones are filled.
 
 - A capacitor is a decoupling capacitor when one pad is on ground and the
   other is on a supply net. A net counts as a supply by name, by having a
-  copper zone, or by carrying two or more capacitors to ground. Filter
-  capacitors on signal nets are not checked.
+  copper zone, or, for named nets, by carrying two or more capacitors to
+  ground. Filter capacitors on signal nets and on nets with KiCad's automatic
+  names, such as `Net-(U1A-+)`, are not checked.
+- Capacitors in a row on one pin, pad within reach of pad, are judged by the
+  first of the row, because only one can sit at the pin.
 - A crystal is checked against the nearest IC pin on any of its nets. A part
   with a reference starting with Y that has a supply pin is an oscillator and
   is skipped.
 - Owners are the parts matching `owner_refs`, by default references starting
   with U.
 - Gaps are measured between pad outlines, not centres.
+- Parts in between block only on the same side, or with through-hole pads.
+  An enclosure, such as a shield frame whose outline contains other parts,
+  never blocks and never counts as the part nearest a designator.
+- Designator rules apply to parts in the bill of materials. Logos, net ties
+  and mounting holes are usually excluded from it and need no designator.
 - A run ends at a pad, a via, a branch or a free end. Track pieces meeting
   elsewhere belong to one run.
 - A net is fast when its name matches `fast_nets` or its net class is in
@@ -150,7 +158,7 @@ Use a baseline only for an existing board whose earlier findings are accepted
 as a whole, so that later runs show new findings only.
 
 The thresholds are project defaults, tuned on one 4-layer board with 318
-parts. Several are conventions rather than physical limits: `stitch_mm`,
+parts and checked against eight hand-routed boards of 2 to 6 layers. Several are conventions rather than physical limits: `stitch_mm`,
 `edge_fast_mm`, `testpoint_ground_mm` and `tombstone_ratio`. Change them in
 the project's config when the board's parts, signals or process justify it,
 and say why in a comment.

@@ -44,7 +44,11 @@ class Text:
 
 @dataclass(frozen=True)
 class Footprint:
-    """One placed footprint. ``rotation`` is in degrees, ``side`` is F or B."""
+    """One placed footprint. ``rotation`` is in degrees, ``side`` is F or B.
+
+    ``in_bom`` is False for logos, net ties, mounting holes and other items
+    excluded from the bill of materials.
+    """
 
     ref: str
     footprint: str
@@ -57,6 +61,7 @@ class Footprint:
     pads: tuple[Pad, ...]
     value: str = ""
     ref_text: Text | None = None
+    in_bom: bool = True
 
 
 @dataclass(frozen=True)
@@ -134,7 +139,7 @@ class Config:
     """Thresholds in millimetres, name patterns and per-project settings."""
 
     disabled: frozenset[str] = frozenset()
-    ground_nets: str = r"^(GND|AGND|DGND|PGND|GNDA|GNDD|GNDPWR|VSS|0V)$"
+    ground_nets: str = r"^(GND\w*|[ADPS]GND\w*|VSS\w*|0V)$"
     supply_nets: str = r"^\+|^-\d|^V(CC|DD|BUS|BAT|IN|SYS)|\d+V\d*|PWR|SUPPLY"
     fast_nets: str = r"CLK|SCK|XIN|XOUT|XTAL|USB_?D|D[+-]$|_D[PMN]$|QSPI|SDIO|MOSI|MISO|_RF|RF_"
     fast_netclasses: tuple[str, ...] = ("USB", "RF", "HighSpeed", "Fast", "Clock")
@@ -166,7 +171,7 @@ class Config:
     via_group_mm: float = 1.5
     decoupling_via_mm: float = 1.0
     tombstone_ratio: float = 2.0
-    designator_gap_mm: float = 1.0
+    designator_gap_mm: float = 2.0
     designator_margin_mm: float = 0.25
     testpoint_ground_mm: float = 10.0
     testpoint_min_mm: float = 0.8

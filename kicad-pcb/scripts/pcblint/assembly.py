@@ -7,6 +7,7 @@ import re
 
 from .geometry import distance, point_in_rect, rect_gap
 from .model import Board, Config, Finding, Footprint, Pad
+from .placement import enclosures
 
 
 def _has_pads(fp: Footprint) -> bool:
@@ -14,21 +15,27 @@ def _has_pads(fp: Footprint) -> bool:
     return bool(fp.pads)
 
 
+def _marked(fp: Footprint) -> bool:
+    """Return whether a footprint is an assembled part that needs a designator."""
+    return fp.in_bom and _has_pads(fp) and fp.ref_text is not None
+
+
 def check_hidden_designators(board: Board, config: Config) -> list[Finding]:
     """MK001: reference designators are shown, unless the project agreed otherwise."""
     return [
         Finding("MK001", "warning", (fp.ref,), f"{fp.ref} designator is hidden", fp.x, fp.y)
         for fp in board.footprints
-        if _has_pads(fp) and fp.ref_text is not None and not fp.ref_text.visible
+        if _marked(fp) and fp.ref_text is not None and not fp.ref_text.visible
     ]
 
 
 def check_designator_placement(board: Board, config: Config) -> list[Finding]:
     """MK002: a shown designator sits beside its part, on its side, nearer to it than to others."""
     findings = []
+    shells = enclosures(board)
     for fp in board.footprints:
         text = fp.ref_text
-        if not _has_pads(fp) or text is None or not text.visible:
+        if not _marked(fp) or text is None or not text.visible:
             continue
         problems = []
         text_side = "B" if text.layer.startswith("B.") else "F"
@@ -39,7 +46,7 @@ def check_designator_placement(board: Board, config: Config) -> list[Finding]:
             problems.append(f"is {own:.1f} mm from its part, limit {config.designator_gap_mm:.1f} mm")
         nearer = sorted(
             other.ref for other in board.footprints
-            if other.ref != fp.ref and other.side == text_side and _has_pads(other)
+            if other.ref != fp.ref and other.ref not in shells and other.side == text_side and _has_pads(other)
             and rect_gap(text.bbox, other.bbox) + config.designator_margin_mm < own
         )
         if nearer:

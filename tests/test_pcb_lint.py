@@ -67,6 +67,13 @@ class PlacementTests(unittest.TestCase):
         findings = placement.check_pin_ownership(Board((self.ic, cap, blocker)), self.config)
         self.assertIn("R9 in between", findings[0].message)
 
+    def test_row_of_parallel_capacitors_is_judged_by_its_first(self) -> None:
+        row = tuple(part(f"C{i}", -0.5 - 1.5 * i, 1.5, ("+3V3", "GND")) for i in range(1, 4))
+        self.assertEqual(placement.check_pin_ownership(Board((self.ic, *row)), self.config), [])
+        far_row = tuple(part(f"C{i}", -0.5 - 1.5 * i, 4.5, ("+3V3", "GND")) for i in range(1, 4))
+        findings = placement.check_pin_ownership(Board((self.ic, *far_row)), self.config)
+        self.assertEqual([f.subjects for f in findings], [("C1", "C2", "C3", "U1")])
+
     def test_filter_capacitor_on_a_signal_net_is_not_decoupling(self) -> None:
         cap = part("C1", 0.5, 8.0, ("SIG", "GND"))
         self.assertEqual(placement.check_pin_ownership(Board((self.ic, cap)), self.config), [])
@@ -79,6 +86,20 @@ class PlacementTests(unittest.TestCase):
         board = Board((ic, near, other, far))
         self.assertEqual(placement.supply_nets(board, self.config), {"RAIL"})
         self.assertEqual(placement.check_pin_ownership(board, self.config), [])
+
+    def test_shield_frames_and_back_side_smd_parts_do_not_block(self) -> None:
+        cap = part("C1", -1.0, 1.8, ("+3V3", "GND"))
+        shield = Footprint("J9", "Shield_Frame", 0, 0, 0, "F", "/", (-20, -20, 20, 20), (pad("1", "GND", 19, 19),))
+        back = part("R9", -1.0, 0.9, ("X", "Y"), footprint="R_0402", side="B")
+        front = part("R9", -1.0, 0.9, ("X", "Y"), footprint="R_0402")
+        self.assertIn("R9 in between", placement.check_pin_ownership(Board((self.ic, cap, front)), self.config)[0].message)
+        self.assertEqual(placement.enclosures(Board((self.ic, cap, shield))), {"J9"})
+        self.assertEqual(placement.check_pin_ownership(Board((self.ic, cap, shield, back)), self.config), [])
+
+    def test_automatically_named_filter_nodes_are_not_supplies(self) -> None:
+        amp = part("U1", 0, 0, ("Net-(U1A-+)", "GND"), footprint="SOIC-8", pitch=0.5)
+        caps = (part("C1", 0, 8, ("Net-(U1A-+)", "GND")), part("C2", 3, 8, ("Net-(U1A-+)", "GND")))
+        self.assertEqual(placement.supply_nets(Board((amp, *caps)), self.config), set())
 
     def test_crystal_is_checked_and_oscillator_with_supply_pin_is_skipped(self) -> None:
         ic = part("U1", 0, 0, ("XIN", "XOUT", "+3V3", "EN"), footprint="QFN", pitch=0.5)
@@ -279,6 +300,17 @@ class AssemblyTests(unittest.TestCase):
         hidden = part("R1", 0, 0, text=Text("F.Silkscreen", False, (-0.5, 1.0, 0.5, 1.8)))
         self.assertEqual(rules(assembly.check_hidden_designators(Board((hidden,)), self.config)), ["MK001"])
 
+    def test_parts_outside_the_bom_need_no_designator(self) -> None:
+        hidden = Text("F.Silkscreen", False, (-0.5, 1.0, 0.5, 1.8))
+        net_tie = Footprint("NT1", "NetTie-2_SMD", 0, 0, 0, "F", "/", (-1, -1, 1, 1),
+                            (pad("1", "A", -0.5, 0), pad("2", "B", 0.5, 0)), "", hidden, in_bom=False)
+        self.assertEqual(assembly.check_hidden_designators(Board((net_tie,)), self.config), [])
+
+    def test_designator_inside_a_shield_frame_is_not_nearer_the_frame(self) -> None:
+        good = part("R1", 0, 0, text=Text("F.Silkscreen", True, (-0.5, 0.8, 0.5, 1.6)))
+        shield = Footprint("J9", "Shield_Frame", 0, 0, 0, "F", "/", (-20, -20, 20, 20), (pad("1", "GND", 19, 19),))
+        self.assertEqual(assembly.check_designator_placement(Board((good, shield)), self.config), [])
+
     def test_designator_beside_its_part_passes(self) -> None:
         good = part("R1", 0, 0, text=Text("F.Silkscreen", True, (-0.5, 0.7, 0.5, 1.5)))
         self.assertEqual(assembly.check_designator_placement(Board((good,)), self.config), [])
@@ -305,6 +337,15 @@ class AssemblyTests(unittest.TestCase):
         held = Board((part("R1", 0, 0), part("H1", 5, 5, ("",), footprint="MountingHole_3.2mm_M3")))
         self.assertEqual([(f.rule, f.severity) for f in assembly.check_mounting(bare, self.config)], [("MH001", "info")])
         self.assertEqual(assembly.check_mounting(held, self.config), [])
+
+
+class NetNameTests(unittest.TestCase):
+    def test_ground_variants_are_ground_and_signals_are_not(self) -> None:
+        config = Config()
+        for net in ("GND", "AGND", "GNDA", "GND_S", "GND_USB", "/sub/GNDD", "VSS", "0V"):
+            self.assertTrue(config.is_ground(net), net)
+        for net in ("REF_10V", "SIG_GND_SENSE_EN", "+3V3", "SENSE"):
+            self.assertFalse(config.is_ground(net), net)
 
 
 class ConfigAndCliTests(unittest.TestCase):

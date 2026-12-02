@@ -30,12 +30,16 @@ def ground_cap_pad(fp: Footprint, config: Config) -> Pad | None:
 
 
 def supply_nets(board: Board, config: Config) -> set[str]:
-    """Return nets treated as supplies: by name, by zone, or by two or more ground capacitors."""
+    """Return nets treated as supplies: by name, by zone, or by two or more ground capacitors.
+
+    The capacitor count applies only to named nets. KiCad's automatic names,
+    such as ``Net-(U1-+)``, mark filter nodes far more often than supplies.
+    """
     cap_count: dict[str, int] = {}
     nets: set[str] = set()
     for fp in board.footprints:
         cap_pad = ground_cap_pad(fp, config)
-        if cap_pad:
+        if cap_pad and not cap_pad.net.startswith("Net-("):
             cap_count[cap_pad.net] = cap_count.get(cap_pad.net, 0) + 1
         nets.update(p.net for p in fp.pads if p.net)
     return {
@@ -45,6 +49,18 @@ def supply_nets(board: Board, config: Config) -> set[str]:
             or net in board.zone_nets or cap_count.get(net, 0) >= 2
         )
     }
+
+
+def enclosures(board: Board) -> set[str]:
+    """Return parts whose outline contains another part on the same side, such as shield frames."""
+    found = set()
+    for outer in board.footprints:
+        box = outer.bbox
+        for inner in board.footprints:
+            if inner.ref != outer.ref and inner.side == outer.side and box[0] <= inner.bbox[0]                     and box[1] <= inner.bbox[1] and inner.bbox[2] <= box[2] and inner.bbox[3] <= box[3]:
+                found.add(outer.ref)
+                break
+    return found
 
 
 def owner_pads(board: Board, config: Config, net: str, exclude: str) -> list[tuple[Footprint, Pad]]:
@@ -99,36 +115,67 @@ def ownerships(board: Board, config: Config) -> Iterator[Ownership]:
 
 
 def _blockers(board: Board, config: Config, seg: tuple[float, float, float, float],
-              skip: set[str], net: str) -> list[str]:
-    """Return parts between two points, other than same-net parts and ground capacitors."""
+              skip: set[str], net: str, side: str) -> list[str]:
+    """Return parts between two points on one side.
+
+    Same-net parts, ground capacitors and enclosures such as shield frames do
+    not block. Parts on the other side block only with through-hole pads.
+    """
     return [
         fp.ref for fp in board.footprints
         if fp.ref not in skip and not any(pad.net == net for pad in fp.pads)
+        and (fp.side == side or any(pad.through_hole for pad in fp.pads))
         and not ground_cap_pad(fp, config) and segment_hits_rect(seg, fp.bbox)
     ]
+
+
+def _rows(owned: list[Ownership], config: Config) -> list[list[Ownership]]:
+    """Group decoupling capacitors that serve one pin and sit in a row, pad within reach of pad.
+
+    Only the first capacitor of a row can sit at the pin; the row is judged by
+    it. Crystals and capacitors serving different pins stay separate.
+    """
+    rows: list[list[Ownership]] = []
+    for o in sorted(owned, key=lambda o: o.gap):
+        row = next((
+            r for r in rows
+            if o.role == "decouples" and r[0].role == "decouples"
+            and (r[0].owner.ref, r[0].pin.number, r[0].pad.net) == (o.owner.ref, o.pin.number, o.pad.net)
+            and any(rect_gap(o.pad.bbox, m.pad.bbox) <= config.decoupling_max_mm for m in r)
+        ), None)
+        if row is None:
+            rows.append([o])
+        else:
+            row.append(o)
+    return rows
 
 
 def check_pin_ownership(board: Board, config: Config) -> list[Finding]:
     """PL001: decoupling capacitors and crystals sit next to the pins they serve."""
     findings = []
+    shells = enclosures(board)
+    near = []
     for o in ownerships(board, config):
-        subjects = (o.part.ref, o.owner.ref)
-        if o.gap > config.unowned_mm:
-            findings.append(Finding(
-                "PL001", "info", subjects,
-                f"{o.part.ref} on {o.pad.net} is {o.gap:.1f} mm from the nearest IC pin "
-                f"({o.owner.ref} pin {o.pin.number}); record which part it serves",
-                o.part.x, o.part.y,
-            ))
+        if o.gap <= config.unowned_mm:
+            near.append(o)
             continue
+        findings.append(Finding(
+            "PL001", "info", (o.part.ref, o.owner.ref),
+            f"{o.part.ref} on {o.pad.net} is {o.gap:.1f} mm from the nearest IC pin "
+            f"({o.owner.ref} pin {o.pin.number}); record which part it serves",
+            o.part.x, o.part.y,
+        ))
+    for row in _rows(near, config):
+        o = row[0]
         between = _blockers(board, config, (o.pad.x, o.pad.y, o.pin.x, o.pin.y),
-                            {o.part.ref, o.owner.ref}, o.pad.net)
+                            {o.part.ref, o.owner.ref} | shells, o.pad.net, o.part.side)
         if o.gap > o.limit or between:
             detail = f"; {', '.join(between)} in between" if between else ""
+            behind = f", with {', '.join(m.part.ref for m in row[1:])} in a row behind it" if len(row) > 1 else ""
             findings.append(Finding(
-                "PL001", "warning", subjects,
+                "PL001", "warning", (*(m.part.ref for m in row), o.owner.ref),
                 f"{o.part.ref} {o.role} {o.owner.ref} pin {o.pin.number} ({o.pad.net}) with a "
-                f"{o.gap:.2f} mm pad gap, limit {o.limit:.1f} mm{detail}",
+                f"{o.gap:.2f} mm pad gap, limit {o.limit:.1f} mm{detail}{behind}",
                 o.part.x, o.part.y,
             ))
     return findings
