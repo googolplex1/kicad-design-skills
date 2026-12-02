@@ -15,6 +15,7 @@ commands.
 | `kicad-sch-cleanup-loop` skill | A requested later schematic refinement pass | Same external project; normal creation still includes visual review |
 | `kicad` analysis skill | Applicable design review | Separate integration; record the installed implementation/version before claiming review coverage |
 | Python | The bundled `check_pinmap.py` helper | Standard library only; the helper was exercised with Python 3.13 |
+| KiCad's bundled Python | The PCB linter `pcb_lint.py` | Needs the `pcbnew` module shipped with KiCad; exercised with KiCad 10.0.7 (Python 3.11.5). Its unit tests run on any Python 3.11 or later |
 | Image/PDF viewing capability | Inspection of native renders, and optional supplied examples | The agent environment must be able to inspect the exported views |
 
 The external tool project's dependencies include its selected `kiutils` fork.
@@ -54,6 +55,7 @@ behave differently.
 | Pin 1 of a through-hole header has a square pad. Its corners, not a radius, set the clearance to a nearby diagonal track. | A circular estimate of the pad can pass where DRC fails. |
 | DRC run on a board copied outside its project reports footprint-library issues, because the project library table is not found. | Those reports are not board defects. |
 | A `.kicad_dru` file with an unknown constraint was ignored as a whole. `kicad-cli pcb drc` printed no error and exited with 0. | The canary check in the PCB skill's KiCad rules reference detects this. |
+| KiCad's bundled Python imported `pcbnew` without the GUI and loaded that board in 0.2 s; the linter took under 1 s. Pad pin types were empty on that board. | The linter cannot rely on pin types and recognizes supply nets by name, zones and capacitors. |
 | With one `creepage` constraint in the rule file, DRC of a 4-layer board with 318 footprints took about 190 s instead of 3 s, although no net matched the rule's condition. | Keep creepage rules out of boards without hazardous nets. |
 ## Platform boundaries
 

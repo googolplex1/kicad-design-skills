@@ -3,8 +3,8 @@
 A rule that only lives in prose is checked only when someone remembers it.
 Put every rule that KiCad can check into the project, so that DRC enforces it
 on every run. DRC answers whether the board can be built. Layout quality, such
-as placement and routing style, needs the [placement review](placement.md) and
-visual review as well.
+as placement and routing style, needs the [PCB linter](pcb-lint.md) and visual
+review as well.
 
 ## Where each rule belongs
 

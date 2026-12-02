@@ -1,0 +1,33 @@
+# Example settings for scripts/pcb_lint.py. Every key is optional; the values
+# shown are the defaults. Distances are in millimetres. Copy this file next to
+# the board, keep only the keys you change, and pass it with --config.
+
+# Rules to switch off for this project, with the reason in a comment.
+disable = []
+
+# Net-name patterns (Python regular expressions, case-insensitive).
+ground_nets = "^(GND|AGND|DGND|PGND|GNDA|GNDD|GNDPWR|VSS|0V)$"
+supply_nets = "^\\+|^-\\d|^V(CC|DD|BUS|BAT|IN|SYS)|\\d+V\\d*|PWR|SUPPLY"
+# References of parts whose pins own decoupling capacitors and crystals.
+owner_refs = "^U\\d"
+# Reference prefixes checked for stranded placement (PL004).
+stranded_prefixes = ["R", "C", "L", "FB", "D"]
+
+decoupling_max_mm = 2.0     # PL001: pad gap from a decoupling capacitor to its pin
+crystal_max_mm = 4.0        # PL001: pad gap from a crystal to its oscillator pin
+unowned_mm = 10.0           # PL001: beyond this, report the capacitor as info only
+near_miss_mm = 0.3          # PL002: largest offset still reported as a near miss
+row_search_mm = 8.0         # PL002: how far apart two parts of a row may be
+neighbour_mm = 4.0          # PL003: centre distance of neighbouring parts
+stranded_mm = 10.0          # PL004: distance to the nearest connection
+max_ratsnest_pads = 16      # nets with more pads are left out of ratsnest metrics
+escape_mm = 1.5             # RT001: longest narrow section accepted into a pad
+detour_ratio = 1.6          # RT002: routed length divided by direct distance
+detour_min_excess_mm = 3.0  # RT002: smallest extra length worth reporting
+jog_mm = 0.25               # RT003: longest piece counted as a jog
+
+# Accepted findings. Subjects are references or net names; * and ? match.
+# [[ignore]]
+# rule = "PL004"
+# subjects = ["J4*"]
+# reason = "Jumper headers sit at the board centre for probe access."

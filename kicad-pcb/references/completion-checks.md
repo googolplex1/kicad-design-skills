@@ -16,6 +16,7 @@ notes rather than producing an unrelated audit package for a small correction.
 | Return paths | Fast nets run over continuous reference copper; reference-changing layer transitions have a nearby ground via; no trace crosses a plane gap; checked on the filled board |
 | Power and protection | Power widths, vias and pour necks follow a recorded current calculation; converter hot loops follow the datasheet layout; connector signals reach the ESD part before the protected circuit |
 | Routing | Required connections are routed for the claimed completion stage; widths within runs are consistent or justified; requested cleanup covers its whole stated scope |
+| Linter | The [PCB linter](pcb-lint.md) ran on the saved board; each remaining warning is fixed or accepted with a recorded reason |
 | DRC and parity | Zones freshly refilled; the custom rule file loaded, shown by the canary check; current native report inspected for unconnected items, clearances and other configured rules; schematic/PCB differences accounted for; exclusions and remaining findings explained |
 | Visual review | Whole-board and relevant layer/detail views inspected for detours, neckdowns, stray copper, placement conflicts, access and unreadable or obstructed markings |
 | Markings | Designators and the required function, polarity and position markings are legible beside what they describe; each can be attributed to one part or pin; any marking left off the board was agreed for this project, not dropped or moved out of sight to resolve crowding |

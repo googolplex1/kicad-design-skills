@@ -37,7 +37,8 @@ The PCB skill's references cover [placement](kicad-pcb/references/placement.md),
 [electrical layout](kicad-pcb/references/electrical-layout.md),
 [manufacturability](kicad-pcb/references/manufacturability.md) and
 [encoding rules in KiCad](kicad-pcb/references/kicad-rules.md), with a tested
-[starter rule file](kicad-pcb/assets/starter.kicad_dru). Fabricator-specific
+[starter rule file](kicad-pcb/assets/starter.kicad_dru). A [PCB linter](kicad-pcb/references/pcb-lint.md)
+measures placement and routing quality that DRC does not check. Fabricator-specific
 conventions are kept apart, for example for [JLCPCB](kicad-pcb/references/jlcpcb.md).
 
 ## License
@@ -52,11 +53,13 @@ External tools and KiCad libraries retain their respective licenses.
 
 ## Helper checks
 
-Run the bundled pin-map checker tests from this directory with Python 3:
+Run the tests of the bundled pin-map checker and PCB linter from this
+directory with Python 3.11 or later:
 
 ```text
 python -m unittest discover -s tests -v
 ```
 
-These tests check the helper's comparison behavior; they do not validate a
-complete schematic, PCB, or tool installation.
+These tests check the helpers on small constructed inputs; they do not
+validate a complete schematic, PCB, or tool installation. The linter itself
+needs KiCad's bundled Python to read a board.

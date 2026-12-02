@@ -52,6 +52,8 @@ paths. Check concrete compatibility consistently across KiCad versions.
   geometry and before fabrication or assembly outputs.
 - [KiCad rules](references/kicad-rules.md) when setting up a board or changing
   its rules. Start custom rules from the [starter file](assets/starter.kicad_dru).
+- [PCB linter](references/pcb-lint.md) after placement, after routing changes
+  and before a release. It measures what DRC does not check.
 - [JLCPCB](references/jlcpcb.md) only when the project orders from JLCPCB.
 
 ## 1. Reuse the project brief
@@ -116,8 +118,9 @@ interfaces. Reconsider placement when it creates avoidable routing detours.
 Correct functional groups are not enough. Inside each group, place the anchor
 part first, then its pin-owned parts, then signal chains along one flow axis,
 and give parts of one type a common rotation and alignment. Run the measured
-[placement review](references/placement.md#placement-review) before routing and
-record its values. A group whose parts look scattered is a placement defect,
+[placement review](references/placement.md#placement-review) before routing,
+using the [PCB linter](references/pcb-lint.md) for its measurements, and record
+its values. A group whose parts look scattered is a placement defect,
 not a style preference.
 
 Preserve bypass ownership and critical placement intent from the schematic:
