@@ -57,6 +57,7 @@ behave differently.
 | A `.kicad_dru` file with an unknown constraint was ignored as a whole. `kicad-cli pcb drc` printed no error and exited with 0. | The canary check in the PCB skill's KiCad rules reference detects this. |
 | KiCad's bundled Python imported `pcbnew` without the GUI and loaded that board in 0.2 s. The linter, including an in-memory zone refill with `ZONE_FILLER`, took about 2 s. Pad pin types were empty on that board. | The linter cannot rely on pin types and recognizes supply nets by name, zones and capacitors. |
 | Mounting holes and logos placed in the PCB editor keep the reference `REF**`. `GetBoardPolygonOutlines` returned False for a board whose outline did not close, while still returning a polygon. | The linter keeps `REF**` footprints and skips the edge rule when the outline does not close. |
+| Teardrops are stored as zones of the track's net; one board had 417 teardrop zones and 14 copper pours. Boards saved by KiCad 7, 8 and 9 loaded in KiCad 10's `pcbnew`. | The linter excludes teardrop zones with `IsTeardropArea()`. |
 | With one `creepage` constraint in the rule file, DRC of a 4-layer board with 318 footprints took about 190 s instead of 3 s, although no net matched the rule's condition. | Keep creepage rules out of boards without hazardous nets. |
 ## Platform boundaries
 

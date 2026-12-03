@@ -8,6 +8,7 @@ from dataclasses import asdict, replace
 import fnmatch
 import json
 from pathlib import Path
+import re
 import sys
 from typing import Any
 
@@ -36,6 +37,8 @@ RULES = {
     "TP001": "Test point has no ground probe point within reach",
     "TP002": "Test point pad is too small for a probe",
     "MH001": "Board has no mounting holes",
+    "LN001": "Footprint lint exception is malformed or gives no reason",
+    "LN002": "Footprint lint exception suppresses nothing",
 }
 
 CHECKS: tuple[Callable[[Board, Config], list[Finding]], ...] = (
@@ -52,9 +55,52 @@ Loader = Callable[[Path, bool], Board]
 
 
 def lint(board: Board, config: Config) -> list[Finding]:
-    """Run every enabled rule and drop suppressed findings."""
+    """Run every enabled rule and drop findings suppressed by the config or a footprint exception."""
     findings = [f for check in CHECKS for f in check(board, config) if f.rule not in config.disabled]
-    return [f for f in findings if not any(_suppresses(i, f) for i in config.ignores)]
+    findings = [f for f in findings if not any(_suppresses(i, f) for i in config.ignores)]
+    exceptions, problems = footprint_exceptions(board)
+    used: set[tuple[str, str]] = set()
+    kept = []
+    for f in findings:
+        hits = {(ref, f.rule) for ref in f.subjects if f.rule in exceptions.get(ref, ())}
+        used |= hits
+        if not hits:
+            kept.append(f)
+    positions = {fp.ref: (fp.x, fp.y) for fp in board.footprints}
+    for ref, codes in sorted(exceptions.items()):
+        for code in sorted(codes - config.disabled):
+            if (ref, code) not in used:
+                problems.append(Finding(
+                    "LN002", "info", (ref,), f"{ref} has a pcblint exception for {code} that suppresses nothing",
+                    *positions[ref],
+                ))
+    return kept + [f for f in problems if f.rule not in config.disabled]
+
+
+def footprint_exceptions(board: Board) -> tuple[dict[str, frozenset[str]], list[Finding]]:
+    """Read the ``pcblint`` fields of the footprints.
+
+    A field reads ``"MK002, PL003: reason"``. Returns the rule codes excused
+    for each reference, and LN001 findings for fields without known codes or
+    a reason.
+    """
+    exceptions: dict[str, frozenset[str]] = {}
+    problems = []
+    for fp in board.footprints:
+        if not fp.lint_exception.strip():
+            continue
+        head, _, reason = fp.lint_exception.partition(":")
+        codes = frozenset(re.findall(r"[A-Z]{2}\d{3}", head.upper()))
+        leftover = re.sub(r"[A-Z]{2}\d{3}|[\s,]", "", head.upper())
+        if not codes or leftover or not codes <= RULES.keys() or not reason.strip():
+            problems.append(Finding(
+                "LN001", "warning", (fp.ref,),
+                f'{fp.ref} pcblint field "{fp.lint_exception}" needs known rule codes, a colon and a reason',
+                fp.x, fp.y,
+            ))
+            continue
+        exceptions[fp.ref] = codes
+    return exceptions, problems
 
 
 def _suppresses(ignore: Ignore, finding: Finding) -> bool:

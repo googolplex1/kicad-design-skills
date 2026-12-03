@@ -40,21 +40,23 @@ the board file.
 | PL004 | A passive or diode far from every part it connects to | Move it to the end of the connection it serves, such as a series resistor to its driver |
 | PL005 | A part on a connector net that sits nearer the connector pin than the protection part | Make the protection part the first part on the net |
 | PL006 | A decoupling capacitor on the other side of the board from its IC | Move it to the IC's side, or record why it cannot go there |
-| RT001 | A width change inside a run, other than a short neck-down into a pad | Use one width for the run, or record the reason for the transition |
+| RT001 | A width change inside a run, other than a short neck-down into a pad, via or branch | Use one width for the run, or record the reason for the transition |
 | RT002 | A two-pad connection routed much longer than the direct distance | Reroute, or move the parts |
-| RT003 | S-shaped jogs, hairpins, acute corners; collinear pieces as info | Straighten or merge the pieces |
-| RT004 | A fast track that runs over a gap in its reference copper, or whose reference changes net along the way | Reroute over unbroken reference copper |
+| RT003 | S-shaped jogs, hairpins, acute corners; as info, collinear pieces and offsets narrower than half the track | Straighten or merge the pieces |
+| RT004 | A fast track that runs along a gap in its reference copper, crosses a gap the return current must detour around, or changes reference net | Reroute over unbroken reference copper |
 | RT005 | A fast via that changes the reference layer with no ground via within reach; over a power plane, a capacitor to ground also passes | Add a ground via next to the signal via |
-| RT006 | A right-angle corner (info) | Use two 45° bends when you next touch the route; do not reroute for it alone |
+| RT006 | A right-angle corner on a signal net (info) | Use two 45° bends when you next touch the route; do not reroute for it alone |
 | RT007 | A fast track near the board edge | Move it inward, over reference copper |
 | RT008 | A decoupling capacitor whose ground pad has no ground via nearby, no ground pour and no direct track to its IC's ground pin | Add a ground via at the capacitor pad |
 | PW001 | A wide supply track that changes layer through a single via | Use at least two vias, more where the current needs them |
 | MF001 | A small passive whose pads are connected unequally: one in a solid pour, or tracks of very different widths | Use a thermal relief, or matching track widths at the pads |
 | MK001 | A hidden reference designator | Show it, or record the project's marking decision as an ignore |
-| MK002 | A shown designator that is far from its part, on the other side, or clearly nearer another part | Move it beside its part |
+| MK002 | A shown designator on the other side from its part, or far from it or clearly nearer another part although there is room beside it | Move it beside its part |
 | TP001 | A signal test point with no ground test point or ground connector pin within reach | Add a ground probe point nearby |
 | TP002 | A test pad smaller than a probe tip needs | Use a pad of about 1 mm |
 | MH001 | A board without mounting holes (info) | Record how the board is held |
+| LN001 | A footprint `pcblint` field without known rule codes or a reason | Correct the field |
+| LN002 | A footprint `pcblint` field that suppresses nothing (info) | Remove it |
 
 The report ends with ratsnest numbers for each sheet: lines, total length and
 crossings. Compare them before and after a placement change. Ground nets,
@@ -96,7 +98,17 @@ hides their ratsnest once zones are filled.
 - A protection part is found by its value or footprint name (`esd_parts`). A
   connector is found by its reference (`connector_refs`).
 - A designator counts as ambiguous only when another part is nearer than its
-  own part by more than `designator_margin_mm`.
+  own part by more than `designator_margin_mm`. A designator far from its
+  part, or ambiguous, is reported only when it would fit beside the part
+  without covering another part, designator, through-hole pad or board
+  silkscreen. In a dense group of small passives, placing it away is accepted.
+- RT004 judges a gap by the detour around it: the distance across the track
+  from the middle of the gap to the nearer end of the gap. Crossing one via
+  clearance passes; crossing a long slot does not. Findings are combined for
+  each net and layer.
+- Right angles on supply and ground nets pass; they carry no fast edges.
+- Teardrops are zones in KiCad. The linter ignores them, so a teardrop does
+  not make a pad look poured or a signal net look like a supply.
 
 ## What it checks and what it leaves to DRC and inspection
 
@@ -142,8 +154,20 @@ inspection step. Statements without a measurable form stay with inspection.
 
 ## Accepting a finding
 
-A finding needs a fix or a recorded reason. Record the reason in the project's
-config as an `[[ignore]]` entry; the linter rejects an entry without a reason.
+A finding needs a fix or a recorded reason. Layout has room for personal
+style, so an exception with a stated reason is a valid outcome, as `# noqa`
+is in code. There are three ways to record one:
+
+- **On the part.** Add a field named `pcblint` to the symbol or footprint,
+  such as `MK002, PL003: dense decoupling group, designators in a legend`.
+  The exception sits next to the part, like `# noqa` next to the code. It
+  suppresses those rules for findings that name the part. A field without a
+  reason is reported as LN001, and one that suppresses nothing as LN002.
+- **In the config, for named items.** Add an `[[ignore]]` entry with a rule,
+  subject patterns and a reason. The linter rejects an entry without a reason.
+- **In the config, for a whole rule.** List the rule under `disable`, with the
+  reason in a comment, when the project's style differs from the rule.
+
 For example, a project that hides passive designators and places parts from an
 interactive BOM accepts MK001 for those references:
 
@@ -158,7 +182,8 @@ Use a baseline only for an existing board whose earlier findings are accepted
 as a whole, so that later runs show new findings only.
 
 The thresholds are project defaults, tuned on one 4-layer board with 318
-parts and checked against eight hand-routed boards of 2 to 6 layers. Several are conventions rather than physical limits: `stitch_mm`,
+parts and checked against eight hand-routed boards and ten published designs
+of 2 to 6 layers. Several are conventions rather than physical limits: `stitch_mm`,
 `edge_fast_mm`, `testpoint_ground_mm` and `tombstone_ratio`. Change them in
 the project's config when the board's parts, signals or process justify it,
 and say why in a comment.

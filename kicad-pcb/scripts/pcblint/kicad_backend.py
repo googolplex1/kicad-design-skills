@@ -36,7 +36,7 @@ def load_board(path: Path, refill: bool = True) -> Board:
     layer_ids = list(board.GetEnabledLayers().CuStack())
     layer_name = {lid: str(board.GetLayerName(lid)) for lid in layer_ids}
 
-    zones = [z for z in board.Zones() if not z.GetIsRuleArea()]
+    zones = [z for z in board.Zones() if not z.GetIsRuleArea() and not z.IsTeardropArea()]
     fills: dict[str, list[tuple[str, Any, Any, Any]]] = {}
     for zone in zones:
         for lid in layer_ids:
@@ -93,12 +93,13 @@ def load_board(path: Path, refill: bool = True) -> Board:
                 str(pad.GetNumber()), net, _mm(pad.GetPosition().x), _mm(pad.GetPosition().y),
                 _rect(pad.GetBoundingBox()), frozenset(layers), pour(pad, fp, layers),
             ))
+        fields = {str(f.GetName()).lower(): str(f.GetText()) for f in fp.GetFields()}
         label = fp.Reference()
         text = Text(str(label.GetLayerName()), bool(label.IsVisible()), _rect(label.GetEffectiveTextShape().BBox()))
         footprints.append(Footprint(
             ref, str(fp.GetFPID().GetLibItemName()), _mm(fp.GetPosition().x), _mm(fp.GetPosition().y),
             float(fp.GetOrientationDegrees()) % 360, side, str(fp.GetSheetname()), _rect(box), tuple(pads),
-            str(fp.GetValue()), text, not fp.IsExcludedFromBOM(),
+            str(fp.GetValue()), text, not fp.IsExcludedFromBOM(), fields.get("pcblint", ""),
         ))
 
     tracks, vias = [], []
@@ -112,6 +113,23 @@ def load_board(path: Path, refill: bool = True) -> Board:
             tracks.append(Track(net, str(item.GetLayerName()), _mm(start.x), _mm(start.y), _mm(end.x), _mm(end.y),
                                 _mm(item.GetWidth()), _mm(item.GetLength())))
 
+    silk: dict[str, list[Rect]] = {}
+    for item in board.GetDrawings():
+        layer = str(item.GetLayerName())
+        if not layer.endswith("Silkscreen"):
+            continue
+        if item.GetClass() == "PCB_SHAPE" and item.GetShape() in (pcbnew.SHAPE_T_RECT, pcbnew.SHAPE_T_SEGMENT):
+            half = _mm(item.GetWidth()) / 2
+            (x0, y0), (x1, y1) = ((_mm(p.x), _mm(p.y)) for p in (item.GetStart(), item.GetEnd()))
+            if item.GetShape() == pcbnew.SHAPE_T_SEGMENT:
+                edges = [(x0, y0, x1, y1)]
+            else:
+                edges = [(x0, y0, x1, y0), (x1, y0, x1, y1), (x1, y1, x0, y1), (x0, y1, x0, y0)]
+            silk.setdefault(layer, []).extend(
+                (min(a, c) - half, min(b, d) - half, max(a, c) + half, max(b, d) + half) for a, b, c, d in edges)
+        else:
+            silk.setdefault(layer, []).append(_rect(item.GetBoundingBox()))
+
     shape = pcbnew.SHAPE_POLY_SET()
     outline: list[tuple[Point, ...]] = []
     if board.GetBoardPolygonOutlines(shape, True):
@@ -123,4 +141,5 @@ def load_board(path: Path, refill: bool = True) -> Board:
         tuple(footprints), tuple(tracks), tuple(vias),
         frozenset(str(z.GetNetname()) for z in zones if z.GetNetname()),
         tuple(layer_name[lid] for lid in layer_ids), tuple(outline), netclasses, copper_at,
+        {layer: tuple(rects) for layer, rects in silk.items()},
     )

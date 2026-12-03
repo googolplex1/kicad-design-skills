@@ -219,8 +219,17 @@ class FastSignalTests(unittest.TestCase):
         gap = self.board({"-99:8": "GND", "9:99": "GND"})
         split = self.board({"-99:10": "GND", "10:99": "+3V3"})
         self.assertEqual(routing.check_reference(solid, self.config), [])
-        self.assertIn("without reference", routing.check_reference(gap, self.config)[0].message)
-        self.assertIn("GND to +3V3", routing.check_reference(split, self.config)[0].message)
+        self.assertIn("detours ≥10 mm", routing.check_reference(gap, self.config)[0].message)
+        self.assertIn("between GND, +3V3", routing.check_reference(split, self.config)[0].message)
+
+    def test_short_void_passes_and_long_slot_is_reported(self) -> None:
+        def plane_with_void(half_length: float) -> Board:
+            def copper_at(layer: str, x: float, y: float) -> str | None:
+                inside = 8.5 <= x <= 9.5 and abs(y - 10) <= half_length
+                return None if layer != "B.Cu" or inside else "GND"
+            return Board(self.parts, (self.track,), copper_at=copper_at)
+        self.assertEqual(routing.check_reference(plane_with_void(0.5), self.config), [])
+        self.assertEqual(rules(routing.check_reference(plane_with_void(6.0), self.config)), ["RT004"])
 
     def test_reference_rule_is_skipped_without_zone_data(self) -> None:
         self.assertEqual(routing.check_reference(Board(self.parts, (self.track,)), self.config), [])
@@ -322,6 +331,20 @@ class AssemblyTests(unittest.TestCase):
         self.assertIn("nearer to R2", assembly.check_designator_placement(Board((far, neighbour)), self.config)[0].message)
         self.assertIn("on the back", assembly.check_designator_placement(Board((back,)), self.config)[0].message)
 
+    def test_distant_designator_passes_only_where_there_is_no_room_beside_the_part(self) -> None:
+        text = Text("F.Silkscreen", True, (-0.5, 6.0, 0.5, 6.8))
+        crowd = [part(f"C{i}", x, y) for i, (x, y) in enumerate(
+            [(-2, -1.1), (0, -1.1), (2, -1.1), (-2, 0), (2, 0), (-2, 1.1), (0, 1.1), (2, 1.1)], start=10)]
+        lone = assembly.check_designator_placement(Board((part("R1", 0, 0, text=text),)), self.config)
+        crowded = assembly.check_designator_placement(Board((part("R1", 0, 0, text=text), *crowd)), self.config)
+        self.assertIn("room beside it", lone[0].message)
+        self.assertEqual(crowded, [])
+        nearer_c11 = Text("F.Silkscreen", True, (-0.5, -2.4, 0.5, -1.7))
+        ambiguous = Board((part("R1", 0, 0, text=nearer_c11), *crowd))
+        self.assertEqual(assembly.check_designator_placement(ambiguous, self.config), [])
+        roomy = Board((part("R1", 0, 0, text=nearer_c11), crowd[1]))
+        self.assertIn("nearer to C11", assembly.check_designator_placement(roomy, self.config)[0].message)
+
     def test_testpoint_needs_ground_nearby_and_a_large_enough_pad(self) -> None:
         def testpoint(ref: str, x: float, net: str, size: float = 1.0) -> Footprint:
             return Footprint(ref, "TestPoint_Pad", x, 0, 0, "F", "/", (x - 0.6, -0.6, x + 0.6, 0.6),
@@ -401,6 +424,19 @@ class ConfigAndCliTests(unittest.TestCase):
         baseline = self.dir / "baseline.json"
         self.assertEqual(self.run_cli("--write-baseline", str(baseline))[0], 0)
         self.assertEqual(self.run_cli("--baseline", str(baseline))[0], 0)
+
+    def test_footprint_exception_suppresses_its_rule_and_reports_misuse(self) -> None:
+        def with_field(fp: Footprint, field: str) -> Footprint:
+            return Footprint(fp.ref, fp.footprint, fp.x, fp.y, fp.rotation, fp.side, fp.sheet, fp.bbox, fp.pads,
+                             lint_exception=field)
+        c1, c2 = part("C1", 0, 0), part("C2", 0.15, 3)
+        config = Config(disabled=frozenset({"MH001"}))
+        excused = cli.lint(Board((with_field(c1, "PL002: row follows the connector pitch"), c2)), config)
+        self.assertEqual(rules(excused), [])
+        no_reason = cli.lint(Board((with_field(c1, "PL002"), c2)), config)
+        self.assertEqual(rules(no_reason), ["LN001", "PL002"])
+        unused = cli.lint(Board((with_field(c1, "PL003: kept for later"), c2)), config)
+        self.assertEqual(rules(unused), ["LN002", "PL002"])
 
     def test_missing_pcbnew_exits_with_2(self) -> None:
         def no_pcbnew(path: Path, refill: bool) -> Board:

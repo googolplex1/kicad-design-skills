@@ -7,6 +7,7 @@ Terms with a settled meaning in these skills.
 | Anchor part | The part placed first in a functional block, usually the one with the most connections, such as an MCU or converter IC. The block is arranged around it. |
 | Canary rule | A custom DRC rule that always produces a violation. If it does not appear in the report, KiCad did not load the rule file. |
 | Finding | One reported issue from DRC or the PCB linter. It has a rule code, a location and a message. |
+| Lint exception | A recorded reason that suppresses a PCB linter finding, like `# noqa` in code: a `pcblint` field on the part, an `[[ignore]]` entry or a disabled rule in the project's linter config. |
 | Floorplan | The assignment of functional blocks to board regions before individual parts are placed. |
 | Hot loop | The current loop in a switching converter that carries switched current, such as the input capacitor and both switches of a buck converter. |
 | Pin-owned part | A part that serves one specific pin, such as a decoupling capacitor, feedback divider, crystal, series resistor or ESD diode. It belongs next to that pin. |

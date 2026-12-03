@@ -47,7 +47,8 @@ class Footprint:
     """One placed footprint. ``rotation`` is in degrees, ``side`` is F or B.
 
     ``in_bom`` is False for logos, net ties, mounting holes and other items
-    excluded from the bill of materials.
+    excluded from the bill of materials. ``lint_exception`` holds the text of
+    the footprint's ``pcblint`` field, such as ``"MK002: crowded group"``.
     """
 
     ref: str
@@ -62,6 +63,7 @@ class Footprint:
     value: str = ""
     ref_text: Text | None = None
     in_bom: bool = True
+    lint_exception: str = ""
 
 
 @dataclass(frozen=True)
@@ -96,7 +98,9 @@ class Board:
     ``outline`` holds the board outline polygons. ``netclasses`` maps a net
     to its net class names, comma-separated. ``copper_at(layer, x, y)``
     returns the net of filled zone copper at a point, or None; without it,
-    rules that need zone fills are skipped.
+    rules that need zone fills are skipped. ``silk`` holds the outlines of
+    board-level silkscreen texts and drawings per layer; rectangles count
+    by their edges.
     """
 
     footprints: tuple[Footprint, ...]
@@ -107,6 +111,7 @@ class Board:
     outline: tuple[tuple[Point, ...], ...] = ()
     netclasses: Mapping[str, str] = field(default_factory=dict)
     copper_at: CopperQuery | None = None
+    silk: Mapping[str, tuple[Rect, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -164,7 +169,8 @@ class Config:
     jog_mm: float = 0.25
     sample_mm: float = 0.25
     launch_mm: float = 0.6
-    reference_gap_mm: float = 0.5
+    reference_gap_mm: float = 2.0
+    reference_detour_mm: float = 1.0
     stitch_mm: float = 2.0
     edge_fast_mm: float = 3.0
     power_track_mm: float = 0.5

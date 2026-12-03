@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import math
 
 from .geometry import distance, outline_distance, point_in_rect, point_rect_gap, samples
-from .model import Board, Config, Finding, Point, Rect, Track
+from .model import Board, Config, CopperQuery, Finding, Point, Rect, Track
 from .placement import ground_cap_pad, ownerships, supply_nets
 
 
@@ -90,12 +90,14 @@ def _walk(board: Board, joints: dict[JointKey, _Joint], key: JointKey, index: in
 def check_routing_geometry(board: Board, config: Config) -> list[Finding]:
     """RT001, RT003 and RT006: width changes, jogs, sharp and right-angle corners.
 
-    A narrower section that runs at most ``escape_mm`` into a pad is a pad
-    escape and passes. Short pieces that turn a corner in two 45° steps are
+    A narrower section that runs at most ``escape_mm`` into a pad, via or
+    branch is an escape or a tap and passes. Right angles on supply and ground
+    nets pass, as they carry no fast edges. Short pieces that turn a corner in two 45° steps are
     chamfers and pass; short pieces between parallel tracks are jogs.
     """
     findings = []
     joints = _joints(board)
+    power = supply_nets(board, config)
     for key, joint in sorted(joints.items()):
         if joint.reason:
             continue
@@ -105,7 +107,7 @@ def check_routing_geometry(board: Board, config: Config) -> list[Finding]:
         subjects = (net, layer)
         if abs(a.width - b.width) > 1e-4:
             run, end = _walk(board, joints, key, ia if a.width < b.width else ib)
-            if not (end == "pad" and run <= config.escape_mm):
+            if not (end in ("pad", "via", "branch") and run <= config.escape_mm):
                 findings.append(Finding(
                     "RT001", "warning", subjects,
                     f"{net} on {layer} changes width {a.width:.3f} → {b.width:.3f} mm; "
@@ -119,7 +121,7 @@ def check_routing_geometry(board: Board, config: Config) -> list[Finding]:
         elif cosine > 1e-6:
             angle = math.degrees(math.acos(max(-1.0, min(1.0, cosine))))
             findings.append(Finding("RT003", "warning", subjects, f"{net} on {layer} turns at an acute {angle:.0f}° corner", x, y))
-        elif abs(cosine) < 0.0175:
+        elif abs(cosine) < 0.0175 and net not in power and not config.is_ground(net):
             findings.append(Finding("RT006", "info", subjects, f"{net} on {layer} turns at a right angle", x, y))
     for index, t in enumerate(board.tracks):
         if t.length >= config.jog_mm:
@@ -133,7 +135,13 @@ def check_routing_geometry(board: Board, config: Config) -> list[Finding]:
         ]
         dot = neighbours[0][0] * neighbours[1][0] + neighbours[0][1] * neighbours[1][1]
         shape = "jog" if dot < -0.98 else "hairpin" if dot > 0.98 else ""
-        if shape:
+        if shape == "jog" and t.length < t.width / 2:
+            findings.append(Finding(
+                "RT003", "info", (t.net, t.layer),
+                f"{t.net} on {t.layer} has a {t.length:.3f} mm offset between two bends; invisible, but off-grid",
+                (t.x1 + t.x2) / 2, (t.y1 + t.y2) / 2,
+            ))
+        elif shape:
             findings.append(Finding(
                 "RT003", "warning", (t.net, t.layer),
                 f"{t.net} on {t.layer} has a {t.length:.3f} mm {shape} between two bends",
@@ -210,45 +218,87 @@ def _reference_layers(board: Board, layer: str) -> list[str]:
     return [board.copper_layers[j] for j in (i - 1, i + 1) if 0 <= j < len(board.copper_layers)]
 
 
+DETOUR_SEARCH_MM = 10.0
+
+
+def _detour(query: CopperQuery, layers: list[str], x: float, y: float, ux: float, uy: float, step: float) -> float:
+    """Return the distance from a point in a gap to the nearer end of the gap, across the track.
+
+    Walks both ways along the unit vector (ux, uy) until reference copper
+    appears; stops at ``DETOUR_SEARCH_MM``.
+    """
+    ends = []
+    for sign in (1.0, -1.0):
+        d = step
+        while d < DETOUR_SEARCH_MM and not any(query(layer, x + sign * ux * d, y + sign * uy * d) for layer in layers):
+            d += step
+        ends.append(min(d, DETOUR_SEARCH_MM))
+    return min(ends)
+
+
+@dataclass
+class _ReferenceIssues:
+    """Gaps and reference nets seen along the tracks of one net on one layer."""
+
+    gaps: list[tuple[float, float, Point]] = field(default_factory=list)  # detour, length, where
+    nets: list[str] = field(default_factory=list)
+    where: Point = (0.0, 0.0)
+
+
 def check_reference(board: Board, config: Config) -> list[Finding]:
-    """RT004: fast signals run over continuous reference copper without crossing a split."""
+    """RT004: fast signals run over continuous reference copper without crossing a split.
+
+    A gap counts when the track runs over it for ``reference_gap_mm`` or more,
+    or when the return current must detour ``reference_detour_mm`` or more to
+    get around it. A short crossing of a short void, such as one via
+    clearance, passes. Findings are combined per net and layer.
+    """
     if board.copper_at is None:
         return []
     query = board.copper_at
-    findings = []
+    issues: dict[tuple[str, str], _ReferenceIssues] = {}
     for t, points in _fast_samples(board, config):
         refs = _reference_layers(board, t.layer)
         if not refs:
             continue
         step = t.length / max(1, len(points) - 1)
-        nets: list[str] = []
-        run = longest = 0
-        where: Point = (t.x1, t.y1)
-        for point in points:
-            if point is None:
-                run = 0
+        norm = t.length or 1.0
+        ux, uy = -(t.y2 - t.y1) / norm, (t.x2 - t.x1) / norm
+        entry = issues.setdefault((t.net, t.layer), _ReferenceIssues())
+        run: list[Point] = []
+        for point in [*points, None]:
+            net = next((n for layer in refs if (n := query(layer, *point))), None) if point else None
+            if point is not None and net is None:
+                run.append(point)
                 continue
-            net = next((n for layer in refs if (n := query(layer, *point))), None)
-            if net is None:
-                run += 1
-                if run > longest:
-                    longest, where = run, point
-            else:
-                run = 0
-                if net not in nets:
-                    nets.append(net)
-        gap = longest * step
-        layers = " / ".join(refs)
-        if gap >= config.reference_gap_mm:
+            if run:
+                mid = run[len(run) // 2]
+                length = len(run) * step
+                detour = _detour(query, refs, mid[0], mid[1], ux, uy, config.sample_mm)
+                if length >= config.reference_gap_mm or detour >= config.reference_detour_mm:
+                    entry.gaps.append((detour, length, mid))
+                run = []
+            if net is not None and net not in entry.nets:
+                entry.nets.append(net)
+                entry.where = point or entry.where
+    findings = []
+    for (net, layer), entry in sorted(issues.items()):
+        planes = " / ".join(_reference_layers(board, layer))
+        if entry.gaps:
+            detour, length, where = max(entry.gaps)
+            more = f"; {len(entry.gaps) - 1} more gaps" if len(entry.gaps) > 1 else ""
+            around = f"≥{DETOUR_SEARCH_MM:.0f}" if detour >= DETOUR_SEARCH_MM else f"{detour:.1f}"
             findings.append(Finding(
-                "RT004", "warning", (t.net, t.layer),
-                f"{t.net} on {t.layer} runs {gap:.2f} mm without reference copper on {layers}", *where,
+                "RT004", "warning", (net, layer),
+                f"{net} on {layer} crosses a {length:.1f} mm gap in its reference on {planes}; "
+                f"the return detours {around} mm around it{more}",
+                *where,
             ))
-        elif len(nets) > 1:
+        elif len(entry.nets) > 1:
             findings.append(Finding(
-                "RT004", "warning", (t.net, t.layer),
-                f"{t.net} on {t.layer} changes reference from {' to '.join(nets)} on {layers}",
-                (t.x1 + t.x2) / 2, (t.y1 + t.y2) / 2,
+                "RT004", "warning", (net, layer),
+                f"{net} on {layer} changes reference between {', '.join(entry.nets)} on {planes}",
+                *entry.where,
             ))
     return findings
 
@@ -309,19 +359,20 @@ def check_edge_distance(board: Board, config: Config) -> list[Finding]:
     """RT007: fast signals stay away from the board edge."""
     if not board.outline:
         return []
-    findings = []
+    closest: dict[tuple[str, str], tuple[float, Point]] = {}
     for t, points in _fast_samples(board, config):
         measured = [(outline_distance(p[0], p[1], board.outline), p) for p in points if p is not None]
-        if not measured:
-            continue
-        gap, (x, y) = min(measured)
-        if gap < config.edge_fast_mm:
-            findings.append(Finding(
-                "RT007", "warning", (t.net, t.layer),
-                f"{t.net} on {t.layer} runs {gap:.1f} mm from the board edge, limit {config.edge_fast_mm:.1f} mm",
-                x, y,
-            ))
-    return findings
+        key = (t.net, t.layer)
+        if measured and (key not in closest or min(measured) < closest[key]):
+            closest[key] = min(measured)
+    return [
+        Finding(
+            "RT007", "warning", (net, layer),
+            f"{net} on {layer} runs {gap:.1f} mm from the board edge, limit {config.edge_fast_mm:.1f} mm", x, y,
+        )
+        for (net, layer), (gap, (x, y)) in sorted(closest.items())
+        if gap < config.edge_fast_mm
+    ]
 
 
 def _reached_points(board: Board, net: str, start: Rect, layers: frozenset[str]) -> set[Point]:

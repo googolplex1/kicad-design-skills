@@ -6,7 +6,7 @@ import math
 import re
 
 from .geometry import distance, point_in_rect, rect_gap
-from .model import Board, Config, Finding, Footprint, Pad
+from .model import Board, Config, Finding, Footprint, Pad, Rect, Text
 from .placement import enclosures
 
 
@@ -29,10 +29,45 @@ def check_hidden_designators(board: Board, config: Config) -> list[Finding]:
     ]
 
 
+def _overlaps(a: Rect, b: Rect) -> bool:
+    """Return whether two rectangles share area."""
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _room_beside(fp: Footprint, text: Text, obstacles: list[Rect], limits: Rect | None) -> bool:
+    """Return whether the designator would fit beside its part without covering another part or text.
+
+    Tries the text upright and turned by 90 degrees, centred on each side of
+    the courtyard and aligned with either end of it.
+    """
+    width, height = text.bbox[2] - text.bbox[0], text.bbox[3] - text.bbox[1]
+    x0, y0, x1, y1 = fp.bbox
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    gap = 0.1
+    for w, h in ((width, height), (height, width)):
+        corners = [(x, y) for x in (cx - w / 2, x0, x1 - w) for y in (y0 - gap - h, y1 + gap)]
+        corners += [(x, y) for x in (x0 - gap - w, x1 + gap) for y in (cy - h / 2, y0, y1 - h)]
+        for x, y in corners:
+            spot = (x, y, x + w, y + h)
+            inside = limits is None or (
+                limits[0] <= x and limits[1] <= y and x + w <= limits[2] and y + h <= limits[3])
+            if inside and not any(_overlaps(spot, o) for o in obstacles):
+                return True
+    return False
+
+
 def check_designator_placement(board: Board, config: Config) -> list[Finding]:
-    """MK002: a shown designator sits beside its part, on its side, nearer to it than to others."""
+    """MK002: a shown designator sits beside its part, on its side, nearer to it than to others.
+
+    A designator placed away from its part, or nearer another part, is
+    accepted where the parts around it leave no room beside it, as in a dense
+    group of small passives.
+    """
     findings = []
     shells = enclosures(board)
+    xs = [x for polygon in board.outline for x, _ in polygon]
+    ys = [y for polygon in board.outline for _, y in polygon]
+    limits = (min(xs), min(ys), max(xs), max(ys)) if xs else None
     for fp in board.footprints:
         text = fp.ref_text
         if not _marked(fp) or text is None or not text.visible:
@@ -42,15 +77,27 @@ def check_designator_placement(board: Board, config: Config) -> list[Finding]:
         if text_side != fp.side:
             problems.append(f"is on the {'back' if text_side == 'B' else 'front'} while the part is not")
         own = rect_gap(text.bbox, fp.bbox)
-        if own > config.designator_gap_mm:
-            problems.append(f"is {own:.1f} mm from its part, limit {config.designator_gap_mm:.1f} mm")
         nearer = sorted(
             other.ref for other in board.footprints
             if other.ref != fp.ref and other.ref not in shells and other.side == text_side and _has_pads(other)
             and rect_gap(text.bbox, other.bbox) + config.designator_margin_mm < own
         )
-        if nearer:
-            problems.append(f"is clearly nearer to {', '.join(nearer[:3])} than to its own part")
+        if own > config.designator_gap_mm or nearer:
+            obstacles = [o.bbox for o in board.footprints
+                         if o.ref != fp.ref and o.ref not in shells and o.side == text_side]
+            obstacles += [o.ref_text.bbox for o in board.footprints
+                          if o.ref != fp.ref and o.ref_text is not None
+                          and o.ref_text.visible and o.ref_text.layer == text.layer]
+            obstacles += [p.bbox for o in board.footprints if o.ref != fp.ref for p in o.pads if p.through_hole]
+            obstacles += list(board.silk.get(text.layer, ()))
+            room = _room_beside(fp, text, obstacles, limits)
+            if room and own > config.designator_gap_mm:
+                problems.append(f"is {own:.1f} mm from its part although there is room beside it")
+                if nearer:
+                    problems.append(f"is nearer to {', '.join(nearer[:3])}")
+            elif room:
+                problems.append(f"is clearly nearer to {', '.join(nearer[:3])} than to its own part, "
+                                "although there is room beside it")
         if problems:
             cx, cy = (text.bbox[0] + text.bbox[2]) / 2, (text.bbox[1] + text.bbox[3]) / 2
             findings.append(Finding("MK002", "warning", (fp.ref,), f"{fp.ref} designator {'; '.join(problems)}", cx, cy))
