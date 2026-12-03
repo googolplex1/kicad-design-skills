@@ -111,7 +111,7 @@ def load_board(path: Path, refill: bool = True) -> Board:
             netclasses.setdefault(net, str(pad.GetNetClassName()))
             pads.append(Pad(
                 str(pad.GetNumber()), net, _mm(pad.GetPosition().x), _mm(pad.GetPosition().y),
-                _rect(pad.GetBoundingBox()), frozenset(layers), pour(pad, fp, layers),
+                _rect(pad.GetBoundingBox()), frozenset(layers), pour(pad, fp, layers), str(pad.GetPinType()),
             ))
         fields = {str(f.GetName()).lower(): str(f.GetText()) for f in fp.GetFields()}
         label = fp.Reference()

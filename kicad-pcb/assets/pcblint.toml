@@ -27,7 +27,7 @@ stranded_prefixes = ["R", "C", "L", "FB", "D"]
 
 decoupling_max_mm = 2.0     # PL001: pad gap from a decoupling capacitor to its pin
 crystal_max_mm = 4.0        # PL001: pad gap from a crystal to its oscillator pin
-unowned_mm = 10.0           # PL001: beyond this, report the capacitor as info only
+unowned_mm = 10.0           # PL001, PL006: capacitors farther from every IC pin are not judged
 near_miss_mm = 0.3          # PL002: largest offset still reported as a near miss
 row_search_mm = 8.0         # PL002: how far apart two parts of a row may be
 neighbour_mm = 4.0          # PL003: centre distance of neighbouring parts

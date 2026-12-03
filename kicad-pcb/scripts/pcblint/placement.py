@@ -57,7 +57,8 @@ def enclosures(board: Board) -> set[str]:
     for outer in board.footprints:
         box = outer.bbox
         for inner in board.footprints:
-            if inner.ref != outer.ref and inner.side == outer.side and box[0] <= inner.bbox[0]                     and box[1] <= inner.bbox[1] and inner.bbox[2] <= box[2] and inner.bbox[3] <= box[3]:
+            if inner.ref != outer.ref and inner.side == outer.side and box[0] <= inner.bbox[0] \
+                    and box[1] <= inner.bbox[1] and inner.bbox[2] <= box[2] and inner.bbox[3] <= box[3]:
                 found.add(outer.ref)
                 break
     return found
@@ -150,26 +151,72 @@ def _rows(owned: list[Ownership], config: Config) -> list[list[Ownership]]:
     return rows
 
 
+def is_supply_pin(pad: Pad, supplies: set[str], config: Config) -> bool:
+    """Return whether an IC pad takes supply current that a decoupling capacitor should serve.
+
+    With a pin type, only power inputs count, so an enable input tied to a
+    supply does not. Without one, a pad on a supply net counts.
+    """
+    if not pad.net or config.is_ground(pad.net):
+        return False
+    if pad.pin_type:
+        return "power_in" in pad.pin_type.split("+")
+    return pad.net in supplies
+
+
+def _uncovered_pins(board: Board, config: Config, named: set[tuple[str, str]]) -> list[Finding]:
+    """Return one finding per IC and supply net whose supply pins have no decoupling capacitor within reach.
+
+    Pins already named by a finding about their nearest capacitor are left
+    out, and so are nets without any capacitor to ground.
+    """
+    supplies = supply_nets(board, config)
+    caps: dict[str, list[tuple[Footprint, Pad]]] = {}
+    for fp in board.footprints:
+        cap_pad = ground_cap_pad(fp, config)
+        if cap_pad:
+            caps.setdefault(cap_pad.net, []).append((fp, cap_pad))
+    findings = []
+    for owner in board.footprints:
+        if not re.search(config.owner_refs, owner.ref):
+            continue
+        uncovered: dict[str, list[tuple[Pad, float, Footprint]]] = {}
+        for pin in owner.pads:
+            if (owner.ref, pin.number) in named or not is_supply_pin(pin, supplies, config) or pin.net not in caps:
+                continue
+            gap, cap = min(((rect_gap(pin.bbox, cap_pad.bbox), fp) for fp, cap_pad in caps[pin.net]),
+                           key=lambda c: c[0])
+            if gap > config.decoupling_max_mm:
+                uncovered.setdefault(pin.net, []).append((pin, gap, cap))
+        for net, pins in uncovered.items():
+            first, gap, cap = min(pins, key=lambda p: p[1])
+            numbers = ", ".join(p.number for p, _, _ in pins)
+            findings.append(Finding(
+                "PL001", "warning", (owner.ref, net),
+                f"{owner.ref} pin{'s' if len(pins) > 1 else ''} {numbers} ({net}) "
+                f"{'have' if len(pins) > 1 else 'has'} no decoupling capacitor within "
+                f"{config.decoupling_max_mm:.1f} mm; the nearest, {cap.ref}, is {gap:.2f} mm from pin {first.number}",
+                first.x, first.y,
+            ))
+    return findings
+
+
 def check_pin_ownership(board: Board, config: Config) -> list[Finding]:
-    """PL001: decoupling capacitors and crystals sit next to the pins they serve."""
+    """PL001: decoupling capacitors and crystals sit next to the pins they serve, and every IC supply pin has one.
+
+    Capacitors farther than ``unowned_mm`` from every IC pin are not judged
+    from the capacitor's side; the pin's side catches a pin they should serve.
+    """
     findings = []
     shells = enclosures(board)
-    near = []
-    for o in ownerships(board, config):
-        if o.gap <= config.unowned_mm:
-            near.append(o)
-            continue
-        findings.append(Finding(
-            "PL001", "info", (o.part.ref, o.owner.ref),
-            f"{o.part.ref} on {o.pad.net} is {o.gap:.1f} mm from the nearest IC pin "
-            f"({o.owner.ref} pin {o.pin.number}); record which part it serves",
-            o.part.x, o.part.y,
-        ))
+    near = [o for o in ownerships(board, config) if o.gap <= config.unowned_mm]
+    named: set[tuple[str, str]] = set()
     for row in _rows(near, config):
         o = row[0]
         between = _blockers(board, config, (o.pad.x, o.pad.y, o.pin.x, o.pin.y),
                             {o.part.ref, o.owner.ref} | shells, o.pad.net, o.part.side)
         if o.gap > o.limit or between:
+            named.add((o.owner.ref, o.pin.number))
             detail = f"; {', '.join(between)} in between" if between else ""
             behind = f", with {', '.join(m.part.ref for m in row[1:])} in a row behind it" if len(row) > 1 else ""
             findings.append(Finding(
@@ -178,7 +225,22 @@ def check_pin_ownership(board: Board, config: Config) -> list[Finding]:
                 f"{o.gap:.2f} mm pad gap, limit {o.limit:.1f} mm{detail}{behind}",
                 o.part.x, o.part.y,
             ))
-    return findings
+    return findings + _uncovered_pins(board, config, named)
+
+
+def check_pin_data(board: Board, config: Config) -> list[Finding]:
+    """LN003: most IC pads carry pin types, so PL001 can tell supply inputs from other pins on a supply net."""
+    pads = [(fp, pad) for fp in board.footprints if re.search(config.owner_refs, fp.ref) for pad in fp.pads if pad.net]
+    missing = [(fp, pad) for fp, pad in pads if not pad.pin_type]
+    if not pads or len(missing) * 2 <= len(pads):
+        return []
+    fp, _ = missing[0]
+    return [Finding(
+        "LN003", "info", ("board",),
+        f"{len(missing)} of {len(pads)} connected IC pads have no pin type, so PL001 counts every IC pad on a supply "
+        "net as a supply pin; update the PCB from the schematic to bring the pin types in",
+        fp.x, fp.y,
+    )]
 
 
 def check_decoupling_side(board: Board, config: Config) -> list[Finding]:

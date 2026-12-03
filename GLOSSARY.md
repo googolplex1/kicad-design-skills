@@ -18,5 +18,6 @@ Terms with a settled meaning in these skills.
 | Quick check | `pcb_check.py` without `--full`: the PCB linter alone, compared with its stored set. Run after each placement or routing change. |
 | Reference plane | The copper area, usually ground, that carries a signal's return current directly under its trace. |
 | Run | A continuous routed path between meaningful endpoints such as pads, vias and branch points. Not a single KiCad track segment, and not a whole net. |
+| Supply pin | An IC pin that takes supply current: a schematic pin of type power input, or, where the board has no pin types, an IC pin on a supply net. PL001 expects a decoupling capacitor within reach of each. |
 | Stage | How far a board is: placement, routing or release. It decides which PCB linter rules run, and a strict check at its end decides whether the next stage may start. |
 | Stored set | The PCB linter's record of the findings it knows for one board. A finding not in it is new and stays new until it is fixed, gets a lint exception, or is accepted with `--accept`. Fixed findings leave it by themselves. |

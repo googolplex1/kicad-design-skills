@@ -9,6 +9,7 @@ known finding, so that the backend smoke test can tell whether pads, nets,
 tracks, vias, zones, designators and the outline were read correctly:
 
 - C2 decouples U1 from 5 mm away (PL001); C1 sits at its pin and passes.
+  U1's pads carry pin types, so its supply pins are found by type.
 - R1 and R2 are 0.1 mm out of line (PL002).
 - The track from R1 to R2 changes width in the middle of the run (RT001).
 - TP1 has no ground probe point nearby (TP001).
@@ -44,11 +45,13 @@ def add_net(board: Any, name: str) -> Any:
 
 
 def add_part(board: Any, ref: str, name: str, x: float, y: float,
-             pads: list[tuple[str, Any, float, float, float, float]], hidden: bool = False) -> Any:
+             pads: list[tuple[str, Any, float, float, float, float]], hidden: bool = False,
+             pin_types: tuple[str, ...] = ()) -> Any:
     """Add a surface-mount footprint with rectangular pads and a courtyard around them.
 
     Each pad is (number, net, dx, dy, width, height) relative to the footprint
-    origin, in millimetres.
+    origin, in millimetres. ``pin_types`` gives the schematic pin type of each
+    pad in order; parts without them get none.
     """
     fp = pcbnew.FOOTPRINT(board)
     fp.SetReference(ref)
@@ -56,7 +59,7 @@ def add_part(board: Any, ref: str, name: str, x: float, y: float,
     fp.SetFPID(pcbnew.LIB_ID("Smoke", name))
     board.Add(fp)
     fp.SetPosition(mm(x, y))
-    for number, net, dx, dy, w, h in pads:
+    for i, (number, net, dx, dy, w, h) in enumerate(pads):
         pad = pcbnew.PAD(fp)
         pad.SetNumber(number)
         pad.SetAttribute(pcbnew.PAD_ATTRIB_SMD)
@@ -66,6 +69,8 @@ def add_part(board: Any, ref: str, name: str, x: float, y: float,
         fp.Add(pad)
         pad.SetFPRelativePosition(mm(dx, dy))
         pad.SetNet(net)
+        if i < len(pin_types):
+            pad.SetPinType(pin_types[i])
     xs = [dx - w / 2 for _, _, dx, _, w, _ in pads] + [dx + w / 2 for _, _, dx, _, w, _ in pads]
     ys = [dy - h / 2 for _, _, _, dy, _, h in pads] + [dy + h / 2 for _, _, _, dy, _, h in pads]
     courtyard = pcbnew.PCB_SHAPE(fp, pcbnew.SHAPE_T_RECT)
@@ -118,7 +123,7 @@ def main() -> None:
     gnd, v33, sig, mid, test = (add_net(board, n) for n in ("GND", "+3V3", "SIG", "MID", "TEST"))
     ic_pads = [("1", v33, -1.5, 0.0, 0.6, 1.2), ("2", gnd, -0.5, 0.0, 0.6, 1.2),
                ("3", sig, 0.5, 0.0, 0.6, 1.2), ("4", v33, 1.5, 0.0, 0.6, 1.2)]
-    add_part(board, "U1", "IC_4", 10.0, 10.0, ic_pads)
+    add_part(board, "U1", "IC_4", 10.0, 10.0, ic_pads, pin_types=("power_in", "power_in", "output", "power_in"))
     cap = [("1", v33, -0.5, 0.0, 0.6, 0.6), ("2", gnd, 0.5, 0.0, 0.6, 0.6)]
     add_part(board, "C1", "C_0402", 8.5, 12.0, cap)
     add_part(board, "C2", "C_0402", 11.5, 16.5, cap)

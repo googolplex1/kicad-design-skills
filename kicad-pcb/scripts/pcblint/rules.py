@@ -59,6 +59,7 @@ RULES: dict[str, Rule] = {rule.code: rule for rule in (
     Rule("MH001", "Board has no mounting holes", "manufacturing", "placement"),
     Rule("LN001", "Footprint lint exception is malformed or gives no reason", "linter", "placement"),
     Rule("LN002", "Footprint lint exception suppresses nothing", "linter", "placement"),
+    Rule("LN003", "Most IC pads have no pin type", "linter", "placement"),
 )}
 
 Check = Callable[[Board, Config], list[Finding]]
@@ -84,6 +85,7 @@ CHECKS: tuple[tuple[Check, tuple[str, ...]], ...] = (
     (assembly.check_designator_placement, ("MK002",)),
     (assembly.check_testpoints, ("TP001", "TP002")),
     (assembly.check_mounting, ("MH001",)),
+    (placement.check_pin_data, ("LN003",)),
 )
 
 LINTER_RULES = ("LN001", "LN002")

@@ -105,6 +105,28 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual(placement.enclosures(Board((self.ic, cap, shield))), {"J9"})
         self.assertEqual(placement.check_pin_ownership(Board((self.ic, cap, shield, back)), self.config), [])
 
+    def test_every_supply_pin_needs_a_capacitor_within_reach(self) -> None:
+        def ic(*types: str) -> Footprint:
+            pads = (pad("1", "+3V3", -3, 0), pad("2", "+3V3", 2, 0), pad("3", "GND", 0, 0), pad("4", "+3V3", 3, 0))
+            return Footprint("U1", "QFN", 0, 0, 0, "F", "/", (-4, -1, 4, 1),
+                             tuple(replace(p, pin_type=t) for p, t in zip(pads, types or ("",) * 4)))
+
+        cap = part("C1", -3, 1.6, ("+3V3", "GND"))
+        typed = placement.check_pin_ownership(Board((ic("power_in", "input", "power_in", "power_in+no_connect"), cap)),
+                                              self.config)
+        self.assertEqual([(f.subjects, f.message.split(";")[0]) for f in typed],
+                         [(("U1", "+3V3"), "U1 pin 4 (+3V3) has no decoupling capacitor within 2.0 mm")])
+        self.assertIn("the nearest, C1, is 6.10 mm from pin 4", typed[0].message)
+        untyped = placement.check_pin_ownership(Board((ic(), cap)), self.config)
+        self.assertEqual([f.message.split(" (")[0] for f in untyped], ["U1 pins 2, 4"])
+        self.assertEqual(placement.check_pin_ownership(Board((ic(),)), self.config), [])
+
+    def test_missing_pin_types_on_most_ic_pads_are_reported_once(self) -> None:
+        self.assertEqual([(f.rule, f.severity) for f in placement.check_pin_data(Board((self.ic,)), self.config)],
+                         [("LN003", "info")])
+        typed = replace(self.ic, pads=tuple(replace(p, pin_type="passive") for p in self.ic.pads))
+        self.assertEqual(placement.check_pin_data(Board((typed,)), self.config), [])
+
     def test_automatically_named_filter_nodes_are_not_supplies(self) -> None:
         amp = part("U1", 0, 0, ("Net-(U1A-+)", "GND"), footprint="SOIC-8", pitch=0.5)
         caps = (part("C1", 0, 8, ("Net-(U1A-+)", "GND")), part("C2", 3, 8, ("Net-(U1A-+)", "GND")))
@@ -780,6 +802,9 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertIsNotNone(board.copper_at)
         assert board.copper_at is not None
         self.assertEqual(board.copper_at("B.Cu", 20.0, 25.0), "GND")
+        u1 = next(fp for fp in board.footprints if fp.ref == "U1")
+        self.assertEqual({p.number: p.pin_type for p in u1.pads},
+                         {"1": "power_in", "2": "power_in", "3": "output", "4": "power_in"})
         r3 = next(fp for fp in board.footprints if fp.ref == "R3")
         self.assertIsNotNone(r3.ref_text)
         self.assertFalse(r3.ref_text.visible if r3.ref_text else True)

@@ -16,7 +16,9 @@ class Pad:
     """One footprint pad, in millimetres.
 
     ``pour`` is ``solid`` or ``thermal`` when the pad joins a filled zone of its
-    own net on one of its layers, and empty otherwise.
+    own net on one of its layers, and empty otherwise. ``pin_type`` is the
+    electrical type of the schematic pin, such as ``power_in`` or
+    ``power_in+no_connect`` for stacked pins, or empty when the board has none.
     """
 
     number: str
@@ -26,6 +28,7 @@ class Pad:
     bbox: Rect
     layers: frozenset[str]
     pour: str = ""
+    pin_type: str = ""
 
     @property
     def through_hole(self) -> bool:

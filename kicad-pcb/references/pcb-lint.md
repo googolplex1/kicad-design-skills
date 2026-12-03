@@ -133,7 +133,7 @@ A lasting acceptance needs a recorded reason.
 
 | Code | Category | Reports | Typical fix |
 | --- | --- | --- | --- |
-| PL001 | electrical | A decoupling capacitor or crystal whose pad gap to its IC pin exceeds the limit, or with another part in between | Move the part to its pin; if it serves something else, record that |
+| PL001 | electrical | A decoupling capacitor or crystal whose pad gap to its IC pin exceeds the limit, or with another part in between; an IC supply pin with no decoupling capacitor within the limit | Move the part to its pin; if it serves something else, record that |
 | PL002 | readability | Two parts of one footprint type that are out of line by a small offset (info by default) | Align them exactly |
 | PL003 | readability | Neighbouring parts of one type with different rotations (info by default) | Use one rotation, or record why connectivity needs another |
 | PL004 | electrical | A passive or diode far from every part it connects to | Move it to the end of the connection it serves, such as a series resistor to its driver |
@@ -157,6 +157,7 @@ A lasting acceptance needs a recorded reason.
 | MH001 | manufacturing | A board without mounting holes (info) | Record how the board is held |
 | LN001 | linter | A footprint `pcblint` field without known rule codes or a reason | Correct the field |
 | LN002 | linter | A footprint `pcblint` field that suppresses nothing (info) | Remove it |
+| LN003 | linter | Most IC pads without pin types, so PL001 falls back to net names (info) | Update the PCB from the schematic |
 
 Rules marked "info by default" report their findings as info, because in
 the labelled sample below fewer than 80 % of their findings were worth a
@@ -188,6 +189,16 @@ hides their ratsnest once zones are filled.
   names, such as `Net-(U1A-+)`, are not checked.
 - Capacitors in a row on one pin, pad within reach of pad, are judged by the
   first of the row, because only one can sit at the pin.
+- PL001 also checks from the pin's side: every supply pin of an IC needs a
+  capacitor to ground on its net within `decoupling_max_mm`. A supply pin is
+  a pin of type power input; an input pin tied to a supply, such as an
+  enable, is not. Where pads have no pin type, every IC pad on a supply net
+  counts, and LN003 says so once when most IC pads lack them. A pin already
+  named by a finding about its nearest capacitor is not reported again, and
+  a net without any capacitor to ground is skipped. Findings are combined
+  for each IC and net.
+- A capacitor farther than `unowned_mm` from every IC pin is not judged from
+  the capacitor's side.
 - A crystal is checked against the nearest IC pin on any of its nets. A part
   with a reference starting with Y that has a supply pin is an oscillator and
   is skipped.
@@ -269,7 +280,7 @@ How far to trust it:
   other side.
 - The info variants of PL001 (a capacitor far from every pin) and RT003
   (offsets of micrometres, mergeable pieces) were never worth a look in the
-  sample; they are candidates for removal.
+  sample. PL001's has since been removed; RT003's is a candidate for removal.
 
 Rerun the sample and the labels after changing a rule; see
 [tools/label_findings.py](../../tools/label_findings.py).
