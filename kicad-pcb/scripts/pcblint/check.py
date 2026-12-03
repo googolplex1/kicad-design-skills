@@ -38,9 +38,9 @@ class FullResult:
         """Return a short phrase for each part of the check that failed."""
         problems = []
         if self.outcome.exit_code():
-            warnings = self.outcome.warnings if self.outcome.strict else self.outcome.new_warnings
-            kind = "warning" if self.outcome.strict else "new warning"
-            problems.append(f"linter {report.count(len(warnings), kind)}")
+            every = self.outcome.strict or self.outcome.mode == "plain"
+            warnings = self.outcome.warnings if every else self.outcome.new_warnings
+            problems.append(f"linter {report.count(len(warnings), 'warning' if every else 'new warning')}")
         if not self.digest.passed:
             problems.append(f"DRC {len(self.digest.failing)} failing")
         if self.rules.status == "not loaded":

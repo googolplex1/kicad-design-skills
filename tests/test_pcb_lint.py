@@ -2,11 +2,13 @@
 from collections.abc import Sequence
 import contextlib
 import hashlib
+import importlib.util
 import io
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 import unittest
@@ -375,6 +377,11 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual(assembly.check_mounting(held, self.config), [])
 
 
+class EmptyBoardTests(unittest.TestCase):
+    def test_an_empty_board_gets_no_findings(self) -> None:
+        self.assertEqual(registry.lint(Board(()), Config()).findings, ())
+
+
 class NetNameTests(unittest.TestCase):
     def test_ground_variants_are_ground_and_signals_are_not(self) -> None:
         config = Config()
@@ -708,6 +715,66 @@ class CheckTests(unittest.TestCase):
         self.assertIn("PL002", out.getvalue())
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(check.main(["missing.kicad_pcb", "--full"], loader=lambda path, refill: board), 2)
+
+
+
+FIXTURE = Path(__file__).resolve().parent / "fixtures/smoke/smoke.kicad_pcb"
+HAS_PCBNEW = importlib.util.find_spec("pcbnew") is not None
+
+
+@unittest.skipUnless(HAS_PCBNEW, "needs the pcbnew module of KiCad's bundled Python")
+class BackendSmokeTests(unittest.TestCase):
+    """Read the generated fixture board with KiCad; tests/fixtures/make_smoke_board.py says what it holds."""
+
+    board: Board
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.board = kicad_backend.load_board(FIXTURE)
+
+    def test_backend_reads_parts_copper_and_connectivity(self) -> None:
+        board = self.board
+        self.assertEqual(sorted(fp.ref for fp in board.footprints), ["C1", "C2", "R1", "R2", "R3", "TP1", "U1"])
+        self.assertEqual(len(board.vias), 4)
+        self.assertEqual(board.zone_nets, frozenset({"GND"}))
+        self.assertEqual(board.unrouted, 1)
+        self.assertEqual(len(board.outline), 1)
+        self.assertIsNotNone(board.copper_at)
+        assert board.copper_at is not None
+        self.assertEqual(board.copper_at("B.Cu", 20.0, 25.0), "GND")
+        r3 = next(fp for fp in board.footprints if fp.ref == "R3")
+        self.assertIsNotNone(r3.ref_text)
+        self.assertFalse(r3.ref_text.visible if r3.ref_text else True)
+
+    def test_linter_finds_the_planted_findings(self) -> None:
+        result = registry.lint(self.board, Config())
+        counts: dict[str, int] = {}
+        for f in result.findings:
+            counts[f.rule] = counts.get(f.rule, 0) + 1
+        self.assertEqual(counts, {"PL001": 1, "PL002": 1, "RT001": 1, "TP001": 1, "MK001": 1, "MH001": 1,
+                                  "RT006": 3})
+        self.assertIn("C2", next(f for f in result.findings if f.rule == "PL001").subjects)
+
+    def test_full_check_runs_drc_and_proves_the_rule_file_loads(self) -> None:
+        try:
+            drc.find_kicad_cli()
+        except FileNotFoundError:
+            self.skipTest("needs kicad-cli")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(
+                os.environ, {"LOCALAPPDATA": folder, "XDG_CACHE_HOME": folder}):
+            copy = Path(folder) / FIXTURE.name
+            shutil.copy2(FIXTURE, copy)
+            copy.with_suffix(".kicad_dru").write_text(
+                "(version 1)\n(rule \"power width\"\n  (condition \"A.NetName == '+3V3'\")\n"
+                "  (constraint track_width (min 0.25mm)))\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                code = check.main([str(copy), "--full", "--no-state", "--format", "json"])
+        data = json.loads(out.getvalue())
+        self.assertEqual(code, 1)
+        self.assertEqual(data["custom_rules"]["status"], "loaded")
+        self.assertEqual(data["drc"]["unconnected"], 1)
+        self.assertEqual([v["type"] for v in data["drc"]["failing"]], ["unconnected_items"])
+        self.assertEqual(data["problems"], ["linter 5 warnings", "DRC 1 failing"])
 
 
 if __name__ == "__main__":

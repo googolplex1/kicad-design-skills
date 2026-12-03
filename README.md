@@ -63,4 +63,25 @@ python -m unittest discover -s tests -v
 
 These tests check the helpers on small constructed inputs; they do not
 validate a complete schematic, PCB, or tool installation. The linter itself
-needs KiCad's bundled Python to read a board.
+needs KiCad's bundled Python to read a board. Run with that Python, the same
+command also reads a small generated board through KiCad and runs the full
+check on it with `kicad-cli`; other Pythons skip those three tests:
+
+```text
+"C:/Program Files/KiCad/10.0/bin/python.exe" -I -m unittest discover -s tests
+```
+
+[`tests/fixtures/make_smoke_board.py`](tests/fixtures/make_smoke_board.py)
+generates that board and lists the findings each part is there to cause. Run
+it again after changing it and commit the regenerated board.
+
+To see how a linter change affects real boards, keep KiCad projects in
+`.scratch`, which Git ignores, and run the corpus runner:
+
+```text
+"C:/Program Files/KiCad/10.0/bin/python.exe" -I tools/lint_corpus.py
+```
+
+It lints every board with the default settings and prints the change in
+findings per rule and per board since its last run. Its snapshots name the
+boards, so they stay in `.scratch/corpus-runs`.

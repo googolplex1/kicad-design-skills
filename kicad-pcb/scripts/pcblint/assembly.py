@@ -144,11 +144,13 @@ def check_testpoints(board: Board, config: Config) -> list[Finding]:
 
 
 def check_mounting(board: Board, config: Config) -> list[Finding]:
-    """MH001: a board without mounting holes records that as a decision."""
+    """MH001: a board without mounting holes records that as a decision. An empty board gets no finding."""
     if any(re.search(config.mounting_holes, f"{fp.ref} {fp.footprint}") for fp in board.footprints):
         return []
     xs = [x for polygon in board.outline for x, _ in polygon] or [fp.x for fp in board.footprints]
     ys = [y for polygon in board.outline for _, y in polygon] or [fp.y for fp in board.footprints]
+    if not xs:
+        return []
     return [Finding(
         "MH001", "info", ("board",),
         "The board has no mounting holes; record how it is held in the project notes",

@@ -342,7 +342,7 @@ def placement_metrics(board: Board, config: Config) -> dict[str, Any]:
     """Return ratsnest length and crossing counts, overall and per sheet, and the unrouted count."""
     edges = ratsnest(board, config)
     segs = [(e[2].x, e[2].y, e[4].x, e[4].y) for e in edges]
-    sheet_of = [e[1].sheet if e[1].sheet == e[3].sheet else "(between sheets)" for e in edges]
+    sheet_of = [(e[1].sheet or "(no sheet)") if e[1].sheet == e[3].sheet else "(between sheets)" for e in edges]
     per_sheet: dict[str, dict[str, float]] = {}
     for sheet, seg in zip(sheet_of, segs):
         entry = per_sheet.setdefault(sheet, {"edges": 0, "length_mm": 0.0, "crossings": 0})
