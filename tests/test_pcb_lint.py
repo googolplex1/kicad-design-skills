@@ -278,12 +278,17 @@ class PowerAndDecouplingTests(unittest.TestCase):
     def test_decoupling_ground_needs_a_via_pour_or_direct_track(self) -> None:
         cap = part("C1", -0.25, 1.5, ("+3V3", "GND"))
         poured = part("C1", -0.25, 1.5, ("+3V3", "GND"), pours=("", "solid"))
+        stub = (track("GND", 0.25, 1.5, 3, 1.5),)
         direct = (track("GND", 0.25, 1.5, 0.25, 0),)
-        self.assertEqual(rules(routing.check_decoupling_vias(Board((self.ic, cap)), self.config)), ["RT008"])
-        via = Board((self.ic, cap), vias=(Via("GND", 1.0, 1.5, 0.6),))
+        self.assertEqual(rules(routing.check_decoupling_vias(Board((self.ic, cap), stub), self.config)), ["RT008"])
+        via = Board((self.ic, cap), stub, vias=(Via("GND", 1.0, 1.5, 0.6),))
         self.assertEqual(routing.check_decoupling_vias(via, self.config), [])
         self.assertEqual(routing.check_decoupling_vias(Board((self.ic, poured)), self.config), [])
         self.assertEqual(routing.check_decoupling_vias(Board((self.ic, cap), direct), self.config), [])
+
+    def test_unrouted_decoupling_ground_is_left_to_the_unrouted_count(self) -> None:
+        cap = part("C1", -0.25, 1.5, ("+3V3", "GND"))
+        self.assertEqual(routing.check_decoupling_vias(Board((self.ic, cap)), self.config), [])
 
     def test_wide_supply_track_needs_more_than_one_via(self) -> None:
         load = (self.ic, part("U2", 10, 0, ("+5V", "GND")))
@@ -298,10 +303,12 @@ class PowerAndDecouplingTests(unittest.TestCase):
                       (track("N1", -0.5, 0, -3, 0, 0.2), track("N2", 0.5, 0, 3, 0, 0.2)))
         unequal = Board((part("R1", 0, 0, ("N1", "N2"), footprint="R_0402"),),
                         (track("N1", -0.5, 0, -3, 0, 0.2), track("N2", 0.5, 0, 3, 0, 0.6)))
-        poured = Board((part("C1", 0, 0, ("+3V3", "GND"), footprint="C_0402", pours=("", "solid")),))
+        cap = part("C1", 0, 0, ("+3V3", "GND"), footprint="C_0402", pours=("", "solid"))
+        poured = Board((cap,), (track("+3V3", -0.5, 0, -3, 0, 0.2),))
         self.assertEqual(assembly.check_tombstoning(equal, self.config), [])
         self.assertEqual(rules(assembly.check_tombstoning(unequal, self.config)), ["MF001"])
         self.assertIn("solid pour", assembly.check_tombstoning(poured, self.config)[0].message)
+        self.assertEqual(assembly.check_tombstoning(Board((cap,)), self.config), [])
 
 
 class AssemblyTests(unittest.TestCase):
@@ -437,13 +444,13 @@ class ConfigAndCliTests(unittest.TestCase):
         second_pair = (part("R1", 20, 0, footprint="R_0402"), part("R2", 20.2, 3, footprint="R_0402"))
         self.board = Board((*first_pair, hole))
         code, out = self.run_cli("--state", stored)
-        self.assertEqual((code, out.split(";")[0]), (0, "pcblint: first run, 1 warnings and 0 info stored as known"))
+        self.assertEqual((code, out.split(";")[0]), (0, "pcblint routing: first run, 1 warning and 0 info stored as known"))
         self.assertEqual(self.run_cli("--state", stored)[0], 0)
         self.board = Board((*first_pair, *second_pair, hole))
         for _ in range(2):
             code, out = self.run_cli("--state", stored)
             self.assertEqual(code, 1)
-            self.assertIn("1 new warnings", out)
+            self.assertIn("1 new warning,", out)
             self.assertIn("R1 and R2", out)
             self.assertNotIn("C1 and C2", out)
         aligned = (part("C1", 0, 0), part("C2", 0, 3))
@@ -541,6 +548,54 @@ class ConfigAndCliTests(unittest.TestCase):
         self.assertIn("internal error", err.getvalue())
         self.assertEqual(self.run_cli("--config", str(self.dir / "missing.toml"))[0], 2)
         self.assertEqual(self.run_cli("--select", "PL999")[0], 2)
+
+    def test_placement_stage_runs_placement_rules_without_a_zone_fill(self) -> None:
+        widths = (track("N", 30.5, 0, 34, 0, 0.3), track("N", 34, 0, 39.5, 0, 0.2))
+        self.board = Board((*self.board.footprints, part("R1", 30, 0, ("A", "N")), part("R2", 40, 0, ("N", "B"))),
+                           widths)
+        refills = []
+
+        def loader(path: Path, refill: bool) -> Board:
+            refills.append(refill)
+            return self.board
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            cli.main(["b.kicad_pcb", "--no-state", "--stage", "placement", "--format", "json"], loader=loader)
+        placed = json.loads(out.getvalue())
+        self.assertEqual({f["rule"] for f in placed["findings"]}, {"PL002"})
+        routed = json.loads(self.run_cli("--format", "json")[1])
+        self.assertEqual({f["rule"] for f in routed["findings"]}, {"PL002", "RT001"})
+        self.assertEqual(refills, [False])
+        self.assertNotIn("RT001", registry.lint(self.board, Config(), "placement").evaluated)
+
+    def test_strict_fails_on_every_warning_and_release_implies_it(self) -> None:
+        stored = str(self.dir / "stored.json")
+        self.assertEqual(self.run_cli("--state", stored)[0], 0)
+        code, out = self.run_cli("--state", stored, "--strict")
+        self.assertEqual(code, 1)
+        self.assertIn("Warnings to fix or record a reason for (1):", out)
+        self.assertIn("Strict check of the routing stage: failed, 1 warning left", out)
+        self.assertEqual(self.run_cli("--state", stored, "--stage", "release")[0], 1)
+        self.board = Board((part("C1", 0, 0), part("C2", 0, 3), self.board.footprints[2]))
+        code, out = self.run_cli("--state", stored, "--stage", "placement", "--strict")
+        self.assertEqual(code, 0)
+        self.assertIn("Strict check of the placement stage: passed", out)
+
+    def test_exception_for_a_rule_that_did_not_run_is_not_reported_unused(self) -> None:
+        c1 = part("C1", 0, 0)
+        excused = Footprint(c1.ref, c1.footprint, c1.x, c1.y, c1.rotation, c1.side, c1.sheet, c1.bbox, c1.pads,
+                            lint_exception="MF001: hand-soldered prototype")
+        board = Board((excused, part("H1", 9, 9, ("",), footprint="MountingHole")))
+        self.assertEqual(rules(registry.lint(board, Config(), "placement").findings), [])
+        self.assertEqual(rules(registry.lint(board, Config(), "routing").findings), ["LN002"])
+        with self.assertRaises(ValueError):
+            registry.lint(board, Config(), "layout")
+
+    def test_report_shows_unrouted_connections(self) -> None:
+        self.board = Board(self.board.footprints, unrouted=3)
+        self.assertIn("3 connections unrouted", self.run_cli()[1])
+        self.assertEqual(json.loads(self.run_cli("--format", "json")[1])["metrics"]["unrouted_connections"], 3)
+        self.board = Board(self.board.footprints, unrouted=1)
+        self.assertIn("1 connection unrouted", self.run_cli()[1])
 
     def test_pcbnew_older_than_kicad_10_is_refused(self) -> None:
         kicad_backend.check_version("10.0.7")

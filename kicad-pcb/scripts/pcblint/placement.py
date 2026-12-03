@@ -339,7 +339,7 @@ def ratsnest(board: Board, config: Config) -> list[tuple[str, Footprint, Pad, Fo
 
 
 def placement_metrics(board: Board, config: Config) -> dict[str, Any]:
-    """Return ratsnest length and crossing counts, overall and per sheet."""
+    """Return ratsnest length and crossing counts, overall and per sheet, and the unrouted count."""
     edges = ratsnest(board, config)
     segs = [(e[2].x, e[2].y, e[4].x, e[4].y) for e in edges]
     sheet_of = [e[1].sheet if e[1].sheet == e[3].sheet else "(between sheets)" for e in edges]
@@ -360,5 +360,6 @@ def placement_metrics(board: Board, config: Config) -> dict[str, Any]:
         "ratsnest_edges": len(edges),
         "ratsnest_length_mm": round(sum(distance(*s) for s in segs), 1),
         "ratsnest_crossings": crossings,
+        "unrouted_connections": board.unrouted,
         "per_sheet": dict(sorted(per_sheet.items())),
     }

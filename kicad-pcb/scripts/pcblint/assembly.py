@@ -8,6 +8,7 @@ import re
 from .geometry import distance, point_in_rect, rect_gap
 from .model import Board, Config, Finding, Footprint, Pad, Rect, Text
 from .placement import enclosures
+from .routing import has_copper
 
 
 def _has_pads(fp: Footprint) -> bool:
@@ -165,7 +166,11 @@ def _pad_feed(board: Board, pad: Pad) -> float:
 
 
 def check_tombstoning(board: Board, config: Config) -> list[Finding]:
-    """MF001: both pads of a small passive get the same copper connection."""
+    """MF001: both pads of a small passive get the same copper connection.
+
+    A pad in a solid pour is compared only with a pad that already has copper;
+    a pad without copper is still unrouted.
+    """
     findings = []
     for fp in board.footprints:
         if len(fp.pads) != 2 or not re.search(config.small_passives, fp.footprint):
@@ -174,7 +179,9 @@ def check_tombstoning(board: Board, config: Config) -> list[Finding]:
         if not a.net or not b.net:
             continue
         if (a.pour == "solid") != (b.pour == "solid"):
-            solid = a if a.pour == "solid" else b
+            solid, other = (a, b) if a.pour == "solid" else (b, a)
+            if not has_copper(board, other):
+                continue
             findings.append(Finding(
                 "MF001", "warning", (fp.ref,),
                 f"{fp.ref} pad {solid.number} joins a solid pour while the other does not; use a thermal relief",

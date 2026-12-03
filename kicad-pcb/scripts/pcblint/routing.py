@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 import math
 
 from .geometry import distance, outline_distance, point_in_rect, point_rect_gap, samples
-from .model import Board, Config, CopperQuery, Finding, Point, Rect, Track
+from .model import Board, Config, CopperQuery, Finding, Pad, Point, Rect, Track
 from .placement import ground_cap_pad, ownerships, supply_nets
 
 
@@ -375,6 +375,20 @@ def check_edge_distance(board: Board, config: Config) -> list[Finding]:
     ]
 
 
+def has_copper(board: Board, pad: Pad) -> bool:
+    """Return whether any copper of the pad's own net attaches to the pad: a pour, a track end or a via.
+
+    Rules about how a pad is connected skip pads without copper, which are
+    still unrouted.
+    """
+    if pad.pour:
+        return True
+    if any(t.net == pad.net and t.layer in pad.layers
+           and (point_in_rect(t.x1, t.y1, pad.bbox) or point_in_rect(t.x2, t.y2, pad.bbox)) for t in board.tracks):
+        return True
+    return any(v.net == pad.net and point_in_rect(v.x, v.y, pad.bbox) for v in board.vias)
+
+
 def _reached_points(board: Board, net: str, start: Rect, layers: frozenset[str]) -> set[Point]:
     """Return the track ends connected through tracks of ``net`` to a pad outline."""
     tracks = [t for t in board.tracks if t.net == net]
@@ -402,7 +416,7 @@ def check_decoupling_vias(board: Board, config: Config) -> list[Finding]:
 
     The pad passes when a ground via sits within ``decoupling_via_mm``, when it
     joins a ground pour, or when a ground track leads straight to the IC's
-    ground pin.
+    ground pin. A pad without copper is still unrouted and is skipped.
     """
     ground_vias = [v for v in board.vias if config.is_ground(v.net)]
     findings = []
@@ -410,7 +424,7 @@ def check_decoupling_vias(board: Board, config: Config) -> list[Finding]:
         if o.role != "decouples" or o.gap > config.unowned_mm:
             continue
         ground = next(p for p in o.part.pads if p is not o.pad)
-        if ground.pour or any(
+        if not has_copper(board, ground) or ground.pour or any(
             point_rect_gap(v.x, v.y, ground.bbox) - v.diameter / 2 <= config.decoupling_via_mm for v in ground_vias
         ):
             continue

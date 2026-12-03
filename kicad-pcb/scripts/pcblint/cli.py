@@ -14,7 +14,7 @@ from typing import Any
 
 from . import placement, report, state
 from .model import Board, Config, Ignore
-from .rules import RULES, lint, select
+from .rules import RULES, STAGES, lint, select
 
 Loader = Callable[[Path, bool], Board]
 
@@ -72,6 +72,11 @@ def add_lint_arguments(parser: argparse.ArgumentParser) -> None:
     """Add the linter's arguments to ``parser``; the check command shares them."""
     parser.add_argument("board", type=Path, help="the .kicad_pcb file")
     parser.add_argument("--config", type=Path, help="TOML file with thresholds, disabled rules and ignores")
+    parser.add_argument("--stage", choices=STAGES, default="routing",
+                        help="placement runs the placement, marking, test-point and mounting rules without a zone "
+                        "fill; routing runs every rule; release is routing with --strict (default: routing)")
+    parser.add_argument("--strict", action="store_true",
+                        help="fail on every warning, not only on new ones; run it before calling a stage complete")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--select", metavar="RULES", help="show every finding of these rule codes or categories, "
                         "comma-separated, such as PL001,readability")
@@ -90,8 +95,8 @@ def main(argv: Sequence[str] | None = None, loader: Loader = _load_kicad) -> int
     """Run the linter from the command line and return the exit code.
 
     Exit 0: nothing new against the stored set; 1: new warnings, or any
-    warning without a stored set; 2: invalid input or an error in the linter
-    itself.
+    warning without a stored set or with ``--strict``; 2: invalid input or an
+    error in the linter itself.
     """
     args = build_parser().parse_args(argv)
     try:
@@ -124,13 +129,14 @@ def run_lint(args: argparse.Namespace, loader: Loader) -> report.Outcome:
         select(args.select)
     if args.accept and args.no_state:
         raise ValueError("--accept needs a stored set; remove --no-state")
-    board = loader(args.board, not args.no_refill)
+    strict = args.strict or args.stage == "release"
+    board = loader(args.board, not args.no_refill and args.stage != "placement")
     if not board.footprints:
         raise ValueError(f"no footprints loaded from {args.board}")
-    result = lint(board, config)
+    result = lint(board, config, args.stage)
     metrics = placement.placement_metrics(board, config)
     if args.no_state:
-        return report.Outcome(result, metrics, time.perf_counter() - start)
+        return report.Outcome(result, metrics, time.perf_counter() - start, stage=args.stage, strict=strict)
     path = args.state or state.default_path(args.board)
     stored = state.load(path)
     change = state.compare(stored or {}, result.findings, result.evaluated)
@@ -141,4 +147,4 @@ def run_lint(args: argparse.Namespace, loader: Loader) -> report.Outcome:
     else:
         mode = "compared"
         state.save(path, args.board, change.kept)
-    return report.Outcome(result, metrics, time.perf_counter() - start, mode, change, path)
+    return report.Outcome(result, metrics, time.perf_counter() - start, mode, change, path, args.stage, strict)

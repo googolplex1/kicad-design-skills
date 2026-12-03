@@ -51,6 +51,8 @@ def load_board(path: Path, refill: bool = True) -> Board:
     board = pcbnew.LoadBoard(str(path))
     if refill:
         pcbnew.ZONE_FILLER(board).Fill(board.Zones())
+    board.BuildConnectivity()
+    unrouted = int(board.GetConnectivity().GetUnconnectedCount(False))
     layer_ids = list(board.GetEnabledLayers().CuStack())
     layer_name = {lid: str(board.GetLayerName(lid)) for lid in layer_ids}
 
@@ -159,5 +161,5 @@ def load_board(path: Path, refill: bool = True) -> Board:
         tuple(footprints), tuple(tracks), tuple(vias),
         frozenset(str(z.GetNetname()) for z in zones if z.GetNetname()),
         tuple(layer_name[lid] for lid in layer_ids), tuple(outline), netclasses, copper_at,
-        {layer: tuple(rects) for layer, rects in silk.items()},
+        {layer: tuple(rects) for layer, rects in silk.items()}, unrouted,
     )

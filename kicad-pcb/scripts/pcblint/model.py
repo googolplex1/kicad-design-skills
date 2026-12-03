@@ -100,7 +100,8 @@ class Board:
     returns the net of filled zone copper at a point, or None; without it,
     rules that need zone fills are skipped. ``silk`` holds the outlines of
     board-level silkscreen texts and drawings per layer; rectangles count
-    by their edges.
+    by their edges. ``unrouted`` counts the connections KiCad shows as
+    ratsnest lines, or is None when unknown.
     """
 
     footprints: tuple[Footprint, ...]
@@ -112,6 +113,7 @@ class Board:
     netclasses: Mapping[str, str] = field(default_factory=dict)
     copper_at: CopperQuery | None = None
     silk: Mapping[str, tuple[Rect, ...]] = field(default_factory=dict)
+    unrouted: int | None = None
 
 
 @dataclass(frozen=True)

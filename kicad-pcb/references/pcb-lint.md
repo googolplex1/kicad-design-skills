@@ -3,9 +3,9 @@
 DRC answers whether a board can be built. The [PCB linter](../scripts/pcb_lint.py)
 reports layout patterns that make a board hard to route, read, assemble or
 debug, the way a code linter reports style problems that a compiler accepts.
-Run it after placement, before routing, and again before a release. Its
-placement findings and the ratsnest numbers are the measured part of the
-[placement review](placement.md#placement-review).
+Run it after each placement or routing change, and with `--strict` before
+calling a stage complete. Its placement findings and the ratsnest numbers are
+the measured part of the [placement review](placement.md#placement-review).
 
 ## Running it
 
@@ -19,6 +19,8 @@ with KiCad. On Windows:
 | Option | Effect |
 | --- | --- |
 | `--config pcblint.toml` | Thresholds, net and part patterns, disabled rules and accepted findings; see the [example](../assets/pcblint.toml) |
+| `--stage placement` | Run the rules of one [stage](#stages): `placement`, `routing` (the default) or `release` |
+| `--strict` | Fail on every warning, not only on new ones |
 | `--select PL001,readability` | Show every finding of these rule codes or categories |
 | `--all` | Show every finding, and the ratsnest numbers for each sheet |
 | `--format json` | Machine-readable summary, findings with their categories and status, and metrics |
@@ -32,14 +34,36 @@ info findings are new and how many were fixed since the last run, gives the
 totals, and says how many findings lint exceptions, config ignores and
 disabled rules suppressed. One line per category follows, with the count of
 each rule. Then come the new warnings, the first 20 of them, the fixed
-findings and the ratsnest totals. Use `--select` or `--all` to see the rest.
+findings, and the ratsnest totals with the number of unrouted connections.
+Use `--select` or `--all` to see the rest.
 
 Exit code 0 means nothing new, 1 means new warnings, and 2 means an error:
 invalid input, a `pcbnew` module older than KiCad 10, or a bug in the linter.
-Without a stored set, every warning counts as new. Info findings do not affect
+Without a stored set or with `--strict`, every warning counts. Info findings do not affect
 the exit code. The linter reads the saved board, so save it before running. It
 refills zones in memory, so zone checks see current copper; it never writes
 the board file.
+
+## Stages
+
+The stage says how far the board is, and so which rules can judge it.
+
+| Stage | Runs | Zones |
+| --- | --- | --- |
+| `placement` | Placement, marking, test-point and mounting rules (PL, MK, TP, MH, LN), and the ratsnest numbers for each sheet | Not refilled, which keeps the run short |
+| `routing` | Every rule | Refilled in memory |
+| `release` | Every rule, with `--strict` | Refilled in memory |
+
+During a stage, the [stored set](#the-stored-set) is the feedback: fix what is
+new after each change. Before calling a stage complete, run it with
+`--strict`, for example `--stage placement --strict` before routing starts.
+The strict run passes only when every warning of the stage is fixed or has a
+[recorded reason](#accepting-a-finding). Fixing placement findings before
+routing is cheaper than moving routed parts.
+
+Rules about how a pad is connected, RT008 and MF001, skip pads that have no
+copper yet. Those connections show up in the count of unrouted connections
+and in DRC.
 
 ## The stored set
 
@@ -53,8 +77,10 @@ default in the user's cache folder (`%LOCALAPPDATA%\pcblint` on Windows,
   fixed, gets a [recorded reason](#accepting-a-finding), or is accepted with
   `--accept`. Running the linter again does not clear it.
 - A fixed finding leaves the set. If it comes back, it is new again.
-- Findings of rules that did not run, such as disabled rules, keep their
-  entries.
+- Findings of rules that did not run, such as routing rules at the placement
+  stage or disabled rules, keep their entries. The first routing-stage run of
+  a board checked only at placement so far reports its routing findings as
+  new.
 
 A finding is identified by its rule and its subjects, the references or the
 net and layer it names. Findings with the same rule and subjects are told
@@ -100,8 +126,8 @@ easily a person can review, assemble and debug the board. Linter findings
 concern the lint exceptions themselves.
 
 The ratsnest numbers count lines, total length and crossings, in total and,
-with `--all`, for each sheet. Compare them before and after a placement
-change. Ground nets,
+at the placement stage or with `--all`, for each sheet. Compare them before
+and after a placement change. Ground nets,
 nets with copper zones and nets with many pads are left out, as KiCad mostly
 hides their ratsnest once zones are filled.
 

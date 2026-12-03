@@ -11,41 +11,47 @@ from . import assembly, placement, routing
 from .model import Board, Config, Finding, Ignore
 
 CATEGORIES = ("electrical", "manufacturing", "readability", "linter")
+STAGES = ("placement", "routing", "release")
 
 
 @dataclass(frozen=True)
 class Rule:
-    """A rule's code, its one-line title and the report category it belongs to."""
+    """A rule's code, its one-line title, its report category and the first stage it runs at.
+
+    Placement rules run at every stage. Routing rules judge copper, so they
+    run at the routing and release stages only.
+    """
 
     code: str
     title: str
     category: str
+    stage: str
 
 
 RULES: dict[str, Rule] = {rule.code: rule for rule in (
-    Rule("PL001", "Pin-owned part is far from its pin", "electrical"),
-    Rule("PL002", "Parts of one type are almost, but not exactly, aligned", "readability"),
-    Rule("PL003", "Neighbouring parts of one type are rotated differently", "readability"),
-    Rule("PL004", "Part is far from everything it connects to", "electrical"),
-    Rule("PL005", "Protection part is not the first part on a connector net", "electrical"),
-    Rule("PL006", "Decoupling capacitor is on the other side from its IC", "electrical"),
-    Rule("RT001", "Track width changes inside a run", "readability"),
-    Rule("RT002", "Two-pad connection takes a long detour", "readability"),
-    Rule("RT003", "Tiny jog, acute corner or mergeable segments", "readability"),
-    Rule("RT004", "Fast signal crosses a gap or split in its reference", "electrical"),
-    Rule("RT005", "Fast signal changes layers without a nearby ground via", "electrical"),
-    Rule("RT006", "Right-angle corner", "readability"),
-    Rule("RT007", "Fast signal runs near the board edge", "electrical"),
-    Rule("RT008", "Decoupling capacitor ground does not reach ground at the pad", "electrical"),
-    Rule("PW001", "Wide supply track changes layer through a single via", "electrical"),
-    Rule("MF001", "Small passive pads are connected unequally", "manufacturing"),
-    Rule("MK001", "Reference designator is hidden", "readability"),
-    Rule("MK002", "Reference designator is not beside its part", "readability"),
-    Rule("TP001", "Test point has no ground probe point within reach", "manufacturing"),
-    Rule("TP002", "Test point pad is too small for a probe", "manufacturing"),
-    Rule("MH001", "Board has no mounting holes", "manufacturing"),
-    Rule("LN001", "Footprint lint exception is malformed or gives no reason", "linter"),
-    Rule("LN002", "Footprint lint exception suppresses nothing", "linter"),
+    Rule("PL001", "Pin-owned part is far from its pin", "electrical", "placement"),
+    Rule("PL002", "Parts of one type are almost, but not exactly, aligned", "readability", "placement"),
+    Rule("PL003", "Neighbouring parts of one type are rotated differently", "readability", "placement"),
+    Rule("PL004", "Part is far from everything it connects to", "electrical", "placement"),
+    Rule("PL005", "Protection part is not the first part on a connector net", "electrical", "placement"),
+    Rule("PL006", "Decoupling capacitor is on the other side from its IC", "electrical", "placement"),
+    Rule("RT001", "Track width changes inside a run", "readability", "routing"),
+    Rule("RT002", "Two-pad connection takes a long detour", "readability", "routing"),
+    Rule("RT003", "Tiny jog, acute corner or mergeable segments", "readability", "routing"),
+    Rule("RT004", "Fast signal crosses a gap or split in its reference", "electrical", "routing"),
+    Rule("RT005", "Fast signal changes layers without a nearby ground via", "electrical", "routing"),
+    Rule("RT006", "Right-angle corner", "readability", "routing"),
+    Rule("RT007", "Fast signal runs near the board edge", "electrical", "routing"),
+    Rule("RT008", "Decoupling capacitor ground does not reach ground at the pad", "electrical", "routing"),
+    Rule("PW001", "Wide supply track changes layer through a single via", "electrical", "routing"),
+    Rule("MF001", "Small passive pads are connected unequally", "manufacturing", "routing"),
+    Rule("MK001", "Reference designator is hidden", "readability", "placement"),
+    Rule("MK002", "Reference designator is not beside its part", "readability", "placement"),
+    Rule("TP001", "Test point has no ground probe point within reach", "manufacturing", "placement"),
+    Rule("TP002", "Test point pad is too small for a probe", "manufacturing", "placement"),
+    Rule("MH001", "Board has no mounting holes", "manufacturing", "placement"),
+    Rule("LN001", "Footprint lint exception is malformed or gives no reason", "linter", "placement"),
+    Rule("LN002", "Footprint lint exception suppresses nothing", "linter", "placement"),
 )}
 
 Check = Callable[[Board, Config], list[Finding]]
@@ -92,9 +98,23 @@ class LintResult:
     excepted: int = 0
 
 
-def lint(board: Board, config: Config) -> LintResult:
-    """Run every check and drop findings suppressed by the config or a footprint exception."""
-    raw = [f for check, _ in CHECKS for f in check(board, config)]
+def runs_at(code: str, stage: str) -> bool:
+    """Return whether a rule runs at a stage."""
+    return stage != "placement" or RULES[code].stage == "placement"
+
+
+def lint(board: Board, config: Config, stage: str = "routing") -> LintResult:
+    """Run the checks of a stage and drop findings suppressed by the config or a footprint exception.
+
+    Raises
+    ------
+    ValueError
+        If ``stage`` is not one of ``STAGES``.
+    """
+    if stage not in STAGES:
+        raise ValueError(f"unknown stage {stage!r}; use one of {', '.join(STAGES)}")
+    checks = [(check, codes) for check, codes in CHECKS if all(runs_at(code, stage) for code in codes)]
+    raw = [f for check, _ in checks for f in check(board, config)]
     enabled = [f for f in raw if f.rule not in config.disabled]
     allowed = [f for f in enabled if not any(_suppresses(i, f) for i in config.ignores)]
     exceptions, problems = footprint_exceptions(board)
@@ -105,7 +125,7 @@ def lint(board: Board, config: Config) -> LintResult:
         used |= hits
         if not hits:
             kept.append(f)
-    evaluated = frozenset(code for _, codes in CHECKS for code in codes) | frozenset(LINTER_RULES)
+    evaluated = frozenset(code for _, codes in checks for code in codes) | frozenset(LINTER_RULES)
     evaluated -= config.disabled
     positions = {fp.ref: (fp.x, fp.y) for fp in board.footprints}
     for ref, codes in sorted(exceptions.items()):

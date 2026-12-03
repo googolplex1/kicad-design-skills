@@ -22,7 +22,8 @@ class Outcome:
     ``mode`` says how the stored set was used: ``plain`` without one,
     ``first`` when this run created it, ``accepted`` when ``--accept`` stored
     every current finding, and ``compared`` when the run was compared with
-    it. ``change`` is None in plain mode.
+    it. ``change`` is None in plain mode. With ``strict``, every warning
+    fails the run, whatever the stored set holds.
     """
 
     result: LintResult
@@ -31,6 +32,8 @@ class Outcome:
     mode: str = "plain"
     change: Change | None = None
     state_path: Path | None = None
+    stage: str = "routing"
+    strict: bool = False
 
     @property
     def warnings(self) -> list[Finding]:
@@ -48,11 +51,19 @@ class Outcome:
         """Return 1 when the run should fail the loop, else 0.
 
         Without a stored set every warning fails; with one, only new warnings
-        do. Creating or accepting the stored set never fails.
+        do. Creating or accepting the stored set never fails. With ``strict``,
+        every warning fails.
         """
+        if self.strict:
+            return 1 if self.warnings else 0
         if self.mode in ("first", "accepted"):
             return 0
         return 1 if self.new_warnings else 0
+
+
+def count(number: int, noun: str) -> str:
+    """Return a number with its noun, such as ``1 warning`` or ``3 warnings``."""
+    return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
 
 
 def ordered(findings: Sequence[Finding]) -> list[Finding]:
@@ -114,9 +125,11 @@ def suppressed_text(result: LintResult) -> str:
 
 
 def metric_lines(metrics: dict[str, Any], per_sheet: bool) -> list[str]:
-    """Return the ratsnest totals, and the numbers for each sheet when ``per_sheet`` is set."""
+    """Return the ratsnest totals and unrouted count, and the numbers for each sheet when ``per_sheet`` is set."""
+    unrouted = metrics.get("unrouted_connections")
     lines = [(f"Ratsnest: {metrics['ratsnest_edges']} lines, {metrics['ratsnest_length_mm']} mm, "
-              f"{metrics['ratsnest_crossings']} crossings")]
+              f"{metrics['ratsnest_crossings']} crossings"
+              + (f"; {count(unrouted, 'connection')} unrouted" if unrouted is not None else ""))]
     if per_sheet:
         for sheet, entry in metrics["per_sheet"].items():
             lines.append(f"  {sheet}: {entry['edges']} lines, {entry['length_mm']} mm, {entry['crossings']} crossings")
@@ -133,19 +146,21 @@ def headline(outcome: Outcome) -> str:
     result = outcome.result
     warnings = len(outcome.warnings)
     info = len(result.findings) - warnings
-    totals = f"{warnings} warnings, {info} info{suppressed_text(result)}"
+    totals = f"{count(warnings, 'warning')}, {info} info{suppressed_text(result)}"
     change = outcome.change
     if outcome.mode == "first":
-        text = f"first run, {warnings} warnings and {info} info stored as known; {totals}"
+        text = f"first run, {count(warnings, 'warning')} and {info} info stored as known; {totals}"
     elif outcome.mode == "accepted" and change is not None:
-        text = f"accepted {len(change.new)} new findings as known; {totals}"
+        text = f"accepted {count(len(change.new), 'new finding')} as known; {totals}"
     elif change is not None:
         new_warnings = len(outcome.new_warnings)
-        text = (f"{new_warnings} new warnings, {len(change.new) - new_warnings} new info, {len(change.fixed)} fixed; "
-                f"{warnings} warnings ({warnings - new_warnings} known), {info} info{suppressed_text(result)}")
+        text = (f"{count(new_warnings, 'new warning')}, {len(change.new) - new_warnings} new info, "
+                f"{len(change.fixed)} fixed; {count(warnings, 'warning')} ({warnings - new_warnings} known), "
+                f"{info} info{suppressed_text(result)}")
     else:
         text = totals
-    return f"pcblint: {text} ({outcome.seconds:.1f} s)"
+    mode = f"{outcome.stage}, strict" if outcome.strict else outcome.stage
+    return f"pcblint {mode}: {text} ({outcome.seconds:.1f} s)"
 
 
 def format_text(outcome: Outcome, chosen: frozenset[str] | None, show_all: bool) -> str:
@@ -161,6 +176,8 @@ def format_text(outcome: Outcome, chosen: frozenset[str] | None, show_all: bool)
         lines += detail_lines(findings, "Findings", None, new)
     elif chosen is not None:
         lines += detail_lines([f for f in findings if f.rule in chosen], "Selected findings", None, new)
+    elif outcome.strict:
+        lines += detail_lines(outcome.warnings, "Warnings to fix or record a reason for", DETAIL_LIMIT, new)
     elif outcome.mode in ("compared", "plain"):
         title = "New warnings" if outcome.mode == "compared" else "Warnings"
         lines += detail_lines(outcome.new_warnings, title, DETAIL_LIMIT)
@@ -169,7 +186,11 @@ def format_text(outcome: Outcome, chosen: frozenset[str] | None, show_all: bool)
         shown = f"first {FIXED_LIMIT} of {len(fixed)}" if len(fixed) > FIXED_LIMIT else str(len(fixed))
         lines.append(f"Fixed ({shown}):")
         lines += [f"  {k[0]} {', '.join(k[1:])} at ({x:.2f}, {y:.2f})" for k, (x, y) in fixed[:FIXED_LIMIT]]
-    lines += metric_lines(outcome.metrics, per_sheet=show_all)
+    lines += metric_lines(outcome.metrics, per_sheet=show_all or outcome.stage == "placement")
+    if outcome.strict:
+        warnings = len(outcome.warnings)
+        lines.append(f"Strict check of the {outcome.stage} stage: " + (
+            f"failed, {count(warnings, 'warning')} left; fix each or record a reason" if warnings else "passed"))
     return "\n".join(lines)
 
 
@@ -183,7 +204,8 @@ def format_json(outcome: Outcome) -> dict[str, Any]:
         "warnings": warnings, "info": len(result.findings) - warnings,
         "suppressed": {"lint_exceptions": result.excepted, "config_ignores": result.ignored,
                        "disabled_rules": result.disabled},
-        "stored_set": outcome.mode, "seconds": round(outcome.seconds, 2),
+        "stage": outcome.stage, "strict": outcome.strict, "stored_set": outcome.mode,
+        "seconds": round(outcome.seconds, 2),
     }
     if change is not None:
         summary["new_warnings"] = len(outcome.new_warnings)
