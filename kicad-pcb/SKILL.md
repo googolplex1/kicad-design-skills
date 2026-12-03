@@ -20,9 +20,14 @@ criteria. Preserve existing design decisions outside the requested change.
 
 ## Use the existing tools
 
-- `kicad-tool` owns structured schematic/PCB queries, edits, renders and
-  netlists. Read its current instructions before file operations; do not
+- `kicad-tool` owns structured schematic/PCB queries, single edits, renders
+  and netlists. Read its current instructions before file operations; do not
   inspect or rewrite `.kicad_sch` / `.kicad_pcb` as raw text.
+- The bundled [layout helper](references/layout-scripts.md) owns placement and
+  copper drawn from a script: `scripts/pcb_layout.py` prints the board's
+  parts, nets and pads, and a script that imports `Layout` places parts and
+  draws tracks, vias, zones and the outline through KiCad's own `pcbnew`
+  module. It is the only bundled tool that writes the board.
 - The bundled [check command](references/pcb-lint.md#the-check-command),
   `scripts/pcb_check.py`, owns the checks during layout: the PCB linter, and
   with `--full` KiCad's DRC through `kicad-cli`, read-only. It never edits the
@@ -45,8 +50,25 @@ do not invent commands or promise a routed board from an editing command's
 name alone. On Windows, locate the installed tools rather than assuming macOS
 paths. Check concrete compatibility consistently across KiCad versions.
 
+## Work through layout scripts
+
+Hold the placement and the routing in Python scripts that use the
+[layout helper](references/layout-scripts.md), not in your reasoning.
+
+- Write the placement script in the first minutes and run it. A rough
+  placement on the board can be measured; a careful one in your head cannot.
+- Never work out where a pad is. Name it, as in `U1.7`, and let the helper
+  put parts beside pads and in rows.
+- Never check a collision or a clearance by reasoning. Run the script, read
+  the problems it prints, and run the check command.
+- Add one functional block at a time: write its lines, run, check, go on.
+- Keep each decision in the script with its reason. The script survives a
+  lost context; a plan in your head does not.
+
 ## Read what the task needs
 
+- [Layout scripts](references/layout-scripts.md) before the first placement
+  or routing change: the method, the helper's calls and two example scripts.
 - [Placement](references/placement.md) before placing parts or changing a
   placement: the order of work, pin-owned parts and the placement review.
 - [Electrical layout](references/electrical-layout.md) before placing or

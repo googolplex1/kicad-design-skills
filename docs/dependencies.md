@@ -15,7 +15,7 @@ commands.
 | `kicad-sch-cleanup-loop` skill | A requested later schematic refinement pass | Same external project; normal creation still includes visual review |
 | `kicad` analysis skill | Applicable design review | Separate integration; record the installed implementation/version before claiming review coverage |
 | Python | The bundled `check_pinmap.py` helper | Standard library only; the helper was exercised with Python 3.13 |
-| KiCad's bundled Python | The PCB linter `pcb_lint.py` and the check command `pcb_check.py` | Needs the `pcbnew` module of KiCad 10 or later; exercised with KiCad 10.0.7 (Python 3.11.5). The full check also runs that installation's `kicad-cli`. Their unit tests run on any Python 3.11 or later |
+| KiCad's bundled Python | The PCB linter `pcb_lint.py`, the check command `pcb_check.py`, the layout helper `pcb_layout.py` and layout scripts | Needs the `pcbnew` module of KiCad 10 or later; exercised with KiCad 10.0.7 (Python 3.11.5). The full check also runs that installation's `kicad-cli`. Their unit tests run on any Python 3.11 or later |
 | Image/PDF viewing capability | Inspection of native renders, and optional supplied examples | The agent environment must be able to inspect the exported views |
 
 The external tool project's dependencies include its selected `kiutils` fork.

@@ -8,6 +8,8 @@ Terms with a settled meaning in these skills.
 | Canary rule | A custom DRC rule that always produces a violation. If it does not appear in the report, KiCad did not load the rule file. |
 | Default severity | The severity a PCB linter rule reports unless the project's config sets another in `[severity]`. A rule defaults to warning when at least 80 % of its labelled corpus findings were real or style, and to info otherwise. |
 | Finding | One reported issue from DRC or the PCB linter. It has a rule code, a location and a message. |
+| Layout helper | The bundled `pcblayout` package and its `pcb_layout.py` command. It places parts and draws tracks, vias, zones and the outline through KiCad's `pcbnew` module, and is the only bundled tool that writes the board. |
+| Layout script | A short Python script that builds a placement or a routing through the layout helper. It is the record of that layout: to change the layout, edit the script and run it again. |
 | Lint exception | A recorded reason that suppresses a PCB linter finding, like `# noqa` in code: a `pcblint` field on the part, an `[[ignore]]` entry or a disabled rule in the project's linter config. |
 | Floorplan | The assignment of functional blocks to board regions before individual parts are placed. |
 | Full check | `pcb_check.py --full`: the PCB linter, KiCad's DRC with schematic parity beside it, and a canary check that the custom rule file loads. Run at the end of a stage, with `--strict`, and at milestones. |

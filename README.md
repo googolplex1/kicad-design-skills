@@ -39,7 +39,9 @@ The PCB skill's references cover [placement](kicad-pcb/references/placement.md),
 [encoding rules in KiCad](kicad-pcb/references/kicad-rules.md), with a tested
 [starter rule file](kicad-pcb/assets/starter.kicad_dru). A [PCB linter](kicad-pcb/references/pcb-lint.md)
 measures placement and routing quality that DRC does not check, and a check
-command runs it with DRC as a feedback loop during layout. Fabricator-specific
+command runs it with DRC as a feedback loop during layout. A
+[layout helper](kicad-pcb/references/layout-scripts.md) lets an agent place parts
+and draw tracks from short Python scripts instead of working out coordinates. Fabricator-specific
 conventions are kept apart, for example for [JLCPCB](kicad-pcb/references/jlcpcb.md).
 
 ## License
@@ -54,8 +56,8 @@ External tools and KiCad libraries retain their respective licenses.
 
 ## Helper checks
 
-Run the tests of the bundled pin-map checker and PCB linter from this
-directory with Python 3.11 or later:
+Run the tests of the bundled pin-map checker, PCB linter and layout helper
+from this directory with Python 3.11 or later:
 
 ```text
 python -m unittest discover -s tests -v
@@ -64,8 +66,9 @@ python -m unittest discover -s tests -v
 These tests check the helpers on small constructed inputs; they do not
 validate a complete schematic, PCB, or tool installation. The linter itself
 needs KiCad's bundled Python to read a board. Run with that Python, the same
-command also reads a small generated board through KiCad and runs the full
-check on it with `kicad-cli`; other Pythons skip those three tests:
+command also reads a small generated board through KiCad, runs the full check
+on it with `kicad-cli`, and changes copies of it with the layout helper and
+its example scripts; other Pythons skip those tests:
 
 ```text
 "C:/Program Files/KiCad/10.0/bin/python.exe" -I -m unittest discover -s tests
