@@ -85,3 +85,17 @@ To see how a linter change affects real boards, keep KiCad projects in
 It lints every board with the default settings and prints the change in
 findings per rule and per board since its last run. Its snapshots name the
 boards, so they stay in `.scratch/corpus-runs`.
+
+To measure how often a rule is right, label a sample of its findings. With a
+Python that has PyMuPDF, run:
+
+```text
+python tools/label_findings.py build
+```
+
+It samples 15 findings for each of the ten rules with the most findings,
+draws a 3D render, assembly, copper and context view of each, and writes a
+labelling page to `.scratch/labels/index.html`. Save the labels the page
+exports as `.scratch/labels/labels.json`; then
+`python tools/label_findings.py table` prints each rule's precision and the
+default severity it earns.

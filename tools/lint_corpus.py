@@ -43,7 +43,13 @@ CHANGED_BOARD_LIMIT = 15
 
 @dataclass
 class BoardRun:
-    """One board's result: its findings, or the error that stopped it. ``empty`` boards have no footprints."""
+    """One board's result: its findings, or the error that stopped it.
+
+    ``empty`` boards have no footprints. For tools that draw the findings,
+    ``bottom`` lists the references of parts on the bottom side and
+    ``outline`` holds the board outline's box (x0, y0, x1, y1) in mm, or
+    None without an outline.
+    """
 
     seconds: float = 0.0
     load_seconds: float = 0.0
@@ -52,6 +58,8 @@ class BoardRun:
     findings: list[dict[str, Any]] = field(default_factory=list)
     error: str | None = None
     empty: bool = False
+    bottom: list[str] = field(default_factory=list)
+    outline: list[float] | None = None
 
 
 def find_boards(corpus: Path, skip: Path) -> tuple[list[Path], list[Path]]:
@@ -80,8 +88,12 @@ def run_board(path: Path, stage: str) -> BoardRun:
     except Exception as error:  # noqa: BLE001 - one bad board must not stop the corpus run
         return BoardRun(seconds=time.perf_counter() - start, error=f"{type(error).__name__}: {error}")
     findings = [asdict(f) for f in result.findings]
+    xs = [x for polygon in board.outline for x, _ in polygon]
+    ys = [y for polygon in board.outline for _, y in polygon]
     return BoardRun(time.perf_counter() - start, loaded, board.unrouted,
-                    dict(sorted(Counter(f["rule"] for f in findings).items())), findings)
+                    dict(sorted(Counter(f["rule"] for f in findings).items())), findings,
+                    bottom=sorted(fp.ref for fp in board.footprints if fp.side == "B"),
+                    outline=[min(xs), min(ys), max(xs), max(ys)] if xs else None)
 
 
 def commit() -> str:
