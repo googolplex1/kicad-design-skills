@@ -9,7 +9,8 @@ ignores. Each run writes a snapshot with the findings of every board to
 ``CORPUS/corpus-runs`` and prints the change in findings per rule and per
 board since the last snapshot of the same stage. Snapshots name the boards,
 so they stay in the corpus folder and are never committed. Boards whose
-file content equals an earlier board's are skipped as copies.
+file content equals an earlier board's are skipped as copies, and so are
+the labelling tool's working copies in ``CORPUS/labels``.
 
 Exit 0 when every board was linted, 2 when a board could not be loaded.
 The linter's own exit codes do not apply: findings are the point here.
@@ -39,6 +40,7 @@ from pcblint.rules import STAGES, lint
 
 VERSION = 1
 CHANGED_BOARD_LIMIT = 15
+LABEL_FOLDER = "labels"  # tools/label_findings.py keeps working copies of boards there
 
 
 @dataclass
@@ -62,13 +64,16 @@ class BoardRun:
     outline: list[float] | None = None
 
 
-def find_boards(corpus: Path, skip: Path) -> tuple[list[Path], list[Path]]:
-    """Return the corpus boards in path order and the copies left out because an earlier board has their content."""
+def find_boards(corpus: Path, skip: Sequence[Path]) -> tuple[list[Path], list[Path]]:
+    """Return the corpus boards in path order and the copies left out because an earlier board has their content.
+
+    Boards under the ``skip`` folders and in KiCad's backup folders are left out.
+    """
     boards: list[Path] = []
     copies: list[Path] = []
     seen: set[str] = set()
     for path in sorted(corpus.rglob("*.kicad_pcb")):
-        if skip in path.parents or any(part.endswith("-backups") for part in path.parts):
+        if any(folder in path.parents for folder in skip) or any(part.endswith("-backups") for part in path.parts):
             continue
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
         (copies if digest in seen else boards).append(path)
@@ -172,7 +177,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run the corpus and print the comparison; return 2 when a board failed, else 0."""
     args = build_parser().parse_args(argv)
     out = args.corpus / "corpus-runs"
-    boards, copies = find_boards(args.corpus, out)
+    boards, copies = find_boards(args.corpus, (out, args.corpus / LABEL_FOLDER))
     if not boards:
         print(f"error: no .kicad_pcb files under {args.corpus}", file=sys.stderr)
         return 2
