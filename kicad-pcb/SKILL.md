@@ -80,6 +80,8 @@ Hold the placement and the routing in Python scripts that use the
   its rules. Start custom rules from the [starter file](assets/starter.kicad_dru).
 - [PCB linter and check command](references/pcb-lint.md) before the first
   placement or routing change. The linter measures what DRC does not check.
+- [PCB linter rules](references/pcb-lint-rules.md) when a finding needs
+  explaining: what each rule reports, its typical fix and how it decides.
 - [JLCPCB](references/jlcpcb.md) only when the project orders from JLCPCB.
 
 ## 1. Reuse the project brief

@@ -55,7 +55,7 @@ testpoint_ground_mm = 10.0  # TP001: distance to the nearest ground probe point
 testpoint_min_mm = 0.8      # TP002: smallest test pad
 
 # Severity per rule, "warning" or "info", overriding the rule's default
-# (references/pcb-lint.md lists which rules default to info and why).
+# (references/pcb-lint-rules.md lists which rules default to info).
 # [severity]
 # PL002 = "warning"
 

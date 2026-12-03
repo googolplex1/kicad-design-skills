@@ -24,7 +24,7 @@ class Rule:
     severity the rule reports unless the config sets another: with "info",
     its warnings are reported as info. Rules whose labelled corpus findings
     were real or style less than 80 % of the time default to "info"; see
-    the precision table in references/pcb-lint.md.
+    the precision table in the repository's docs/pcb-lint-precision.md.
     """
 
     code: str
