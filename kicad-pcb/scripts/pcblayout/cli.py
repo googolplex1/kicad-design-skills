@@ -42,13 +42,22 @@ def overview(layout: Layout) -> str:
 
 
 def pads(layout: Layout, keys: Sequence[str]) -> str:
-    """Return the pads table of the named parts."""
-    rows = [("pad", "net", "x", "y", "width", "height", "layers")]
+    """Return, for each named part, its shape at rotation 0 and its pads table."""
+    note = ("Pads: centre and size in mm. own x and own y are measured from the part's origin with the part "
+            "at rotation 0;\nthey show on which side of the part its pads, its body or its opening are.")
+    blocks = [note]
     for key in keys:
-        for pad in layout.pads(key):
-            rows.append((pad.name, pad.net or "-", f"{pad.x:.3f}", f"{pad.y:.3f}", f"{pad.box[2] - pad.box[0]:.2f}",
-                         f"{pad.box[3] - pad.box[1]:.2f}", ",".join(pad.layers)))
-    return "Pads: centre and size in mm\n" + _table(rows)
+        part = layout.part(key)
+        box, offsets = layout.own_frame(key)
+        rows = [("pad", "net", "x", "y", "own x", "own y", "width", "height", "layers")]
+        for pad, (own_x, own_y) in zip(layout.pads(key), offsets):
+            rows.append((pad.name, pad.net or "-", f"{pad.x:.3f}", f"{pad.y:.3f}", f"{own_x:.3f}", f"{own_y:.3f}",
+                         f"{pad.box[2] - pad.box[0]:.2f}", f"{pad.box[3] - pad.box[1]:.2f}", ",".join(pad.layers)))
+        blocks.append(
+            f"{part.key} {part.footprint}: origin at ({part.x:.2f}, {part.y:.2f}), rotation {part.rotation:g}, "
+            f"{part.side}\nAt rotation 0 its courtyard spans own x {box[0]:.2f} to {box[2]:.2f} and own y "
+            f"{box[1]:.2f} to {box[3]:.2f}\n" + _table(rows))
+    return "\n\n".join(blocks)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

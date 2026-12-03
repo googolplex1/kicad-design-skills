@@ -53,12 +53,21 @@ paths. Check concrete compatibility consistently across KiCad versions.
 ## Work through layout scripts
 
 Hold the placement and the routing in Python scripts that use the
-[layout helper](references/layout-scripts.md), not in your reasoning.
+[layout helper](references/layout-scripts.md), not in your reasoning. When you
+notice yourself working out coordinates, rotations or overlaps, stop and
+write the script lines instead:
+
+```python
+layout = Layout("board.kicad_pcb")
+layout.at_edge("J1", "left", along=20, facing="down")  # connector, opening outwards
+layout.beside("C1", "U1.3")                            # capacitor at its pin, facing it
+layout.save()                                          # prints overlaps and their size
+```
 
 - Write the placement script in the first minutes and run it. A rough
   placement on the board can be measured; a careful one in your head cannot.
-- Never work out where a pad is. Name it, as in `U1.7`, and let the helper
-  put parts beside pads and in rows.
+- Never work out where a pad is or what a rotation does. Name the pad, as in
+  `U1.7`, and let the helper put parts beside pads, at edges and in rows.
 - Never check a collision or a clearance by reasoning. Run the script, read
   the problems it prints, and run the check command.
 - Add one functional block at a time: write its lines, run, check, go on.

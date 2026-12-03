@@ -27,6 +27,8 @@ Point = tuple[float, float]
 Rect = tuple[float, float, float, float]  # xmin, ymin, xmax, ymax in mm
 
 DIRECTIONS: dict[str, Point] = {"left": (-1.0, 0.0), "right": (1.0, 0.0), "up": (0.0, -1.0), "down": (0.0, 1.0)}
+# The rotation that turns a part's right side towards each direction; KiCad turns counter-clockwise on screen.
+TURNS: dict[str, int] = {"right": 0, "up": 90, "left": 180, "down": 270}
 SIDES = ("front", "back")
 MIN_KICAD = 10
 SHOWN_PROBLEMS = 20  # save() prints this many problems and counts the rest
@@ -257,6 +259,23 @@ class Layout:
         fp = self._find(key)
         return [self._pad_info(fp, pad) for pad in fp.Pads()]
 
+    def own_frame(self, key: str) -> tuple[Rect, list[Point]]:
+        """Return a part's shape as it lies at rotation 0, measured from its origin.
+
+        The first value is the courtyard box and the second the pad centres,
+        in the order of ``pads(key)``. They show which side of a part its
+        body or its opening is on, for the ``facing`` of ``at_edge``. The
+        part itself stays as it is.
+        """
+        fp = self._find(key)
+        rotation = fp.GetOrientationDegrees()
+        fp.SetOrientationDegrees(0.0)
+        x, y = _mm(fp.GetPosition().x), _mm(fp.GetPosition().y)
+        box = self._box(fp)
+        offsets = [(_mm(pad.GetPosition().x) - x, _mm(pad.GetPosition().y) - y) for pad in fp.Pads()]
+        fp.SetOrientationDegrees(rotation)
+        return (box[0] - x, box[1] - y, box[2] - x, box[3] - y), offsets
+
     def nets(self) -> dict[str, list[str]]:
         """Return the pad names on each net, for nets that join at least two pads."""
         members: dict[str, list[str]] = {}
@@ -302,6 +321,40 @@ class Layout:
         fp = self._find(key)
         self._turn(fp, rotation, side)
         fp.SetPosition(self._point(x, y))
+
+    def at_edge(self, key: str, edge: str, along: float, facing: str | None = None, overhang: float = 0.0) -> None:
+        """Place a part at a board edge, such as a connector.
+
+        ``edge`` is the board edge in that direction: ``left``, ``right``,
+        ``up`` or ``down``. The part's courtyard ends at the edge, sticks out
+        by ``overhang``, or stays inside by a negative ``overhang``. Its
+        centre along the edge goes to ``along``: an x for the ``up`` and
+        ``down`` edges, a y for ``left`` and ``right``.
+
+        ``facing`` names the side of the part that must point out of the
+        board, as the part lies at rotation 0: ``left`` when a connector's
+        opening is at smaller x in its own drawing. The part is rotated to
+        suit, so a script states no angle. Without ``facing`` the rotation
+        stays. The board edge is the box around the outline.
+        """
+        step = _step(edge)
+        board = self.board_box()
+        if board is None:
+            raise ValueError("the board has no outline yet; draw it with outline() before placing parts at its edge")
+        fp = self._find(key)
+        self._turn(fp, None, None)
+        if facing is not None:
+            _step(facing)
+            fp.SetOrientationDegrees(float((TURNS[edge] - TURNS[facing]) % 360))
+        box = self._box(fp)
+        if step[0]:
+            dx = (board[0] - overhang - box[0]) if step[0] < 0 else (board[2] + overhang - box[2])
+            dy = along - (box[1] + box[3]) / 2
+        else:
+            dx = along - (box[0] + box[2]) / 2
+            dy = (board[1] - overhang - box[1]) if step[1] < 0 else (board[3] + overhang - box[3])
+        at = fp.GetPosition()
+        fp.SetPosition(self._point(_mm(at.x) + dx, _mm(at.y) + dy))
 
     def shift(self, keys: Iterable[str], dx: float, dy: float) -> None:
         """Move several parts by the same offset, keeping their arrangement."""
@@ -588,24 +641,28 @@ class Layout:
     def problems(self) -> list[str]:
         """Return placement mistakes that KiCad's geometry shows at once.
 
-        These are pairs of parts on one side whose courtyards overlap, and
-        the parts with a pad outside the board outline, which includes parts
-        not placed yet. The check command remains the authority; this list
-        only spares a script's author from working out collisions by hand.
+        These are pairs of parts on one side whose courtyards overlap, with
+        the size of the overlap of their boxes, and the parts with a pad
+        outside the board outline, which includes parts not placed yet.
+        Moving one part of a pair by either size clears that overlap. The
+        check command remains the authority; this list only spares a
+        script's author from working out collisions by hand.
         """
         found: list[str] = []
         parts = [(fp, self._box(fp), self._courtyard(fp)) for fp in self._board.GetFootprints()]
         for index, (fp, box, polygons) in enumerate(parts):
             for other, other_box, other_polygons in parts[index + 1:]:
-                if fp.IsFlipped() != other.IsFlipped() or min(box[2], other_box[2]) - max(box[0], other_box[0]) <= 0 \
-                        or min(box[3], other_box[3]) - max(box[1], other_box[1]) <= 0:
+                wide = min(box[2], other_box[2]) - max(box[0], other_box[0])
+                high = min(box[3], other_box[3]) - max(box[1], other_box[1])
+                if fp.IsFlipped() != other.IsFlipped() or wide <= 0 or high <= 0:
                     continue
                 if polygons is not None and other_polygons is not None:
                     shared = self._kicad.SHAPE_POLY_SET(polygons)
                     shared.BooleanIntersection(other_polygons)
                     if shared.Area() / 1e12 < 1e-6:
                         continue
-                found.append(f"{fp.GetReference()} and {other.GetReference()} overlap")
+                found.append(f"{fp.GetReference()} and {other.GetReference()} overlap by "
+                             f"{wide:.2f} mm along x and {high:.2f} mm along y")
         outline = self._outline()
         if outline is not None:
             outside = [str(fp.GetReference()) for fp, _, _ in parts

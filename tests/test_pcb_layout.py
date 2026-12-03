@@ -183,9 +183,48 @@ class LayoutTests(unittest.TestCase):
         self.layout.place("R3", 45, 10)
         self.layout.place("TP1", -3, 10)
         outside = "parts with pads outside the board outline (2): TP1, R3"
-        self.assertEqual(self.layout.problems(), ["C1 and U1 overlap", outside])
+        overlap = "C1 and U1 overlap by 2.19 mm along x and 1.19 mm along y"
+        self.assertEqual(self.layout.problems(), [overlap, outside])
+        self.layout.place("C1", 12.5, 10.8)
+        self.assertEqual(self.layout.problems(), ["C1 and U1 overlap by 0.69 mm along x and 0.69 mm along y", outside])
+        self.layout.shift(["C1"], 0.7, 0)
+        self.assertEqual(self.layout.problems(), [outside])
         self.layout.place("C1", 10, 10, side="back")
         self.assertEqual(self.layout.problems(), [outside])
+
+    def test_at_edge_turns_the_named_side_outwards_and_meets_the_edge(self) -> None:
+        def state() -> tuple[float, tuple[float, ...], bool, bool]:
+            """Return C1's rotation and box, and whether its pad 1 lies above and left of its pad 2."""
+            part, first, second = self.layout.part("C1"), self.layout.pad("C1.1"), self.layout.pad("C1.2")
+            return part.rotation, tuple(round(v, 3) for v in part.box), first.y < second.y, first.x < second.x
+
+        # At rotation 0, pad 1 is on C1's own left side, on the front and on the back.
+        self.layout.at_edge("C1", "up", along=20, facing="left")
+        rotation, box, above, _ = state()
+        self.assertEqual((rotation, box[1], (box[0] + box[2]) / 2, above), (270.0, 0.0, 20.0, True))
+        self.layout.at_edge("C1", "right", along=10, facing="left", overhang=1.0)
+        rotation, box, _, left = state()
+        self.assertEqual((rotation, box[2], (box[1] + box[3]) / 2, left), (180.0, 41.0, 10.0, False))
+        self.layout.at_edge("C1", "down", along=5, overhang=-2)
+        rotation, box, _, _ = state()
+        self.assertEqual((rotation, box[3], round((box[0] + box[2]) / 2, 3)), (180.0, 28.0, 5.0))
+        self.layout.place("C1", 0, 0, side="back")
+        self.layout.at_edge("C1", "left", along=7, facing="left")
+        rotation, box, _, left = state()
+        self.assertEqual((rotation, box[0], (box[1] + box[3]) / 2, left), (0.0, 0.0, 7.0, True))
+        self.layout.at_edge("C1", "up", along=20, facing="left")
+        self.assertEqual((state()[0], state()[2]), (270.0, True))
+        with self.assertRaisesRegex(ValueError, "unknown direction 'top'"):
+            self.layout.at_edge("C1", "top", along=1)
+        with self.assertRaisesRegex(ValueError, "unknown direction 'front'"):
+            self.layout.at_edge("C1", "up", along=1, facing="front")
+
+    def test_own_frame_shows_a_part_as_it_lies_at_rotation_0(self) -> None:
+        self.layout.place("C1", 20, 20, rotation=90)
+        box, offsets = self.layout.own_frame("C1")
+        self.assertEqual([round(v, 3) for v in box], [-1.095, -0.595, 1.095, 0.595])
+        self.assertEqual(offsets, [(-0.5, 0.0), (0.5, 0.0)])
+        self.assertEqual((self.layout.part("C1").rotation, self.layout.pad("C1.1").at), (90.0, (20.0, 20.5)))
 
     def test_board_without_edge_cuts_has_no_outline_to_be_outside_of(self) -> None:
         import pcbnew  # type: ignore[import-not-found]
@@ -198,6 +237,8 @@ class LayoutTests(unittest.TestCase):
         self.assertIsNone(layout.board_box())
         layout.place("R3", 500, 500)
         self.assertEqual(layout.problems(), [])
+        with self.assertRaisesRegex(ValueError, "the board has no outline yet"):
+            layout.at_edge("R3", "left", along=5)
         self.assertEqual(self.layout.board_box(), (0.0, 0.0, 40.0, 30.0))
         self.assertEqual(self.layout.copper_layers, ["F.Cu", "B.Cu"])
 
@@ -207,10 +248,10 @@ class LayoutTests(unittest.TestCase):
         self.layout.place("C1", 10, 10)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             found = self.layout.save(copy)
-        self.assertEqual(found, ["C1 and U1 overlap"])
+        self.assertEqual(found, ["C1 and U1 overlap by 2.19 mm along x and 1.19 mm along y"])
         self.assertEqual(out.getvalue().splitlines(), [
             "Saved copy.kicad_pcb: parts 7, tracks 24, vias 4, unrouted connections 3, problems 1",
-            "  problem: C1 and U1 overlap"])
+            "  problem: C1 and U1 overlap by 2.19 mm along x and 1.19 mm along y"])
         self.assertEqual(self.board.read_bytes(), original)
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["copy.kicad_pcb", FIXTURE.name])
         self.assertEqual(Layout(copy).part("C1").x, 10.0)
@@ -233,7 +274,8 @@ class LayoutTests(unittest.TestCase):
         layout = Layout(self.board)
         moves: list[Callable[[], None]] = [
             lambda: layout.place("U1", 1, 1), lambda: layout.shift(["U1"], 1, 1),
-            lambda: layout.row(["C1", "U1"], 1, 1), lambda: layout.beside("U1", "C1.1")]
+            lambda: layout.row(["C1", "U1"], 1, 1), lambda: layout.beside("U1", "C1.1"),
+            lambda: layout.at_edge("U1", "left", along=5)]
         for move in moves:
             with self.assertRaisesRegex(ValueError, "U1 is locked"):
                 move()
@@ -295,7 +337,11 @@ class LayoutTests(unittest.TestCase):
         self.assertIn("+3V3  C1.1 C2.1 U1.1 U1.4", lines)
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main([str(self.board), "U1"]), 0)
-        self.assertIn("U1.4  +3V3  11.500  10.000  0.60   1.20    F.Cu", out.getvalue().splitlines())
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[3:5], [
+            "U1 IC_4: origin at (10.00, 10.00), rotation 0, front",
+            "At rotation 0 its courtyard spans own x -2.10 to 2.10 and own y -0.89 to 0.89"])
+        self.assertIn("U1.4  +3V3  11.500  10.000  1.500   0.000  0.60   1.20    F.Cu", lines)
         for arguments in ([str(self.board), "U9"], [str(self.folder / "missing.kicad_pcb")]):
             with contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(cli.main(arguments), 2)
