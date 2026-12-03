@@ -42,7 +42,7 @@ self-contained installer for reproducing the development environment.
 
 ## Observed tool behavior
 
-These were seen in one environment on 2026-12-02 and 2026-12-03: Windows,
+These were seen in one environment from 2026-12-02 to 2026-12-04: Windows,
 KiCad 10.0.7 and the `mash/kicad-skills` revision named above. They are recorded so that they can be
 rechecked. They are not rules for the skills, and another version or host may
 behave differently.
@@ -60,7 +60,11 @@ behave differently.
 | Teardrops are stored as zones of the track's net; one board had 417 teardrop zones and 14 copper pours. Boards saved by KiCad 7, 8 and 9 loaded in KiCad 10's `pcbnew`. | The linter excludes teardrop zones with `IsTeardropArea()`. |
 | With one `creepage` constraint in the rule file, DRC of a 4-layer board with 318 footprints took about 190 s instead of 3 s, although no net matched the rule's condition. | Keep creepage rules out of boards without hazardous nets. |
 | The `pcbnew` modules of KiCad 8.0 and 9.0 lack functions the linter calls, such as `PAD.GetLocalZoneConnection`. | The linter stops with exit code 2 unless `pcbnew` is KiCad 10 or later. |
-| Importing `pcbnew` in KiCad 10.0.7 warns that the SWIG-based Python interface "is deprecated and will be removed in a future version of KiCad", and points to the IPC API and `kicad-cli`. | The linter keeps everything that touches `pcbnew` in `kicad_backend.py`, so a later KiCad needs a new backend, not new rules. |
+| Importing `pcbnew` in KiCad 10.0.7 warns that the SWIG-based Python interface "is deprecated and will be removed in a future version of KiCad", and points to the IPC API and `kicad-cli`. | The linter keeps everything that touches `pcbnew` in `kicad_backend.py`, so a later KiCad needs a new backend, not new rules. The layout helper keeps it in `pcblayout/layout.py`. |
+| After `board.Remove(item)` on tracks, later `pcbnew` calls in the same process returned untyped objects: a pad list could not be iterated and a second `LoadBoard` gave a board without methods. `board.Delete(item)` removed the tracks without that effect. | The layout helper deletes tracks, zones, texts and outline items with `Delete`. |
+| For a board without any Edge.Cuts item, `GetBoardPolygonOutlines` returned a box around all items. | The layout helper reports "no outline yet" for such a board and does not call its unplaced parts off the board. |
+| `SaveBoard(path, board, True)` wrote only the board file; no `.kicad_pro` or `.kicad_prl` appeared beside it. Moving, rotating or flipping a footprint updated its pad positions and its courtyard at once. | A layout script changes the board file only, and reads positions under a planned placement from KiCad instead of computing them. |
+| `GetNetClass()` of a net returned an object without methods in Python, while `board.GetAllNetClasses()` returned the net classes by name with their track width and via size. | The layout helper takes default widths and via sizes from `GetAllNetClasses`. |
 | `kicad-cli pcb drc` created or updated the project's `.kicad_prl` file next to the board. The board, project and rule files kept their timestamps. | The check command is read-only for design files, not for the project folder. |
 | Without an annotated schematic, `kicad-cli pcb drc --schematic-parity` printed "Failed to fetch schematic netlist for parity tests", reported no parity issues and exited with 0. | The full check reads the console output and reports parity as not checked. |
 | With `--severity-all`, the JSON report included excluded violations, marked `"excluded": true` with their `"comment"`. | The full check lists exclusions apart from failing violations. |
