@@ -18,8 +18,10 @@ connector_refs = "^(J|P|CN|USB)\\d"
 testpoint_refs = "^TP\\d"
 # Protection parts, matched against value and footprint name (PL005).
 esd_parts = "TVS|ESD|USBLC|TPD\\d|PESD|SRV05|SMBJ|SMAJ|PRTR|RCLAMP|IP4\\d"
-# Mounting holes, matched against reference and footprint name (MH001).
+# Mounting holes, matched against reference and footprint name (MH001); they need no designator.
 mounting_holes = "MountingHole|^H\\d|^MH\\d"
+# Net ties, matched against reference and footprint name; they need no designator (MK001, MK002).
+net_ties = "NetTie|^NT\\d"
 # Footprint names of passives small enough to tombstone (MF001).
 small_passives = "0201|0402|0603"
 # Reference prefixes checked for stranded placement (PL004).

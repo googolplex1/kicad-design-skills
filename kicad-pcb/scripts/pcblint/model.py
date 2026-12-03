@@ -163,6 +163,7 @@ class Config:
     testpoint_refs: str = r"^TP\d"
     esd_parts: str = r"TVS|ESD|USBLC|TPD\d|PESD|SRV05|SMBJ|SMAJ|PRTR|RCLAMP|IP4\d"
     mounting_holes: str = r"MountingHole|^H\d|^MH\d"
+    net_ties: str = r"NetTie|^NT\d"
     small_passives: str = r"0201|0402|0603"
     stranded_prefixes: tuple[str, ...] = ("R", "C", "L", "FB", "D")
     decoupling_max_mm: float = 2.0

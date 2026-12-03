@@ -356,6 +356,28 @@ class AssemblyTests(unittest.TestCase):
                             (pad("1", "A", -0.5, 0), pad("2", "B", 0.5, 0)), "", hidden, in_bom=False)
         self.assertEqual(assembly.check_hidden_designators(Board((net_tie,)), self.config), [])
 
+    def test_holes_net_ties_and_shield_cans_need_no_designator_even_in_the_bom(self) -> None:
+        hidden = Text("F.Silkscreen", False, (-0.5, 1.0, 0.5, 1.8))
+        hole = Footprint("H1", "MountingHole_3.2mm_M3_Pad", 30, 0, 0, "F", "/", (28, -2, 32, 2),
+                         (pad("1", "GND", 30, 0, 3.0),), "", hidden)
+        net_tie = Footprint("NT1", "NetTie-2_SMD_Pad0.5mm", 40, 0, 0, "F", "/", (39, -1, 41, 1),
+                            (pad("1", "A", 39.5, 0), pad("2", "B", 40.5, 0)), "", hidden)
+        can = Footprint("J9", "Shield_Can_20x20", 0, 0, 0, "F", "/", (-10, -10, 10, 10),
+                        (pad("1", "GND", 9.5, 0),), "", hidden)
+        board = Board((hole, net_tie, can, part("R1", 0, 0, text=hidden)))
+        self.assertEqual([f.subjects for f in assembly.check_hidden_designators(board, self.config)], [("R1",)])
+
+    def test_a_shield_can_wall_leaves_no_room_beside_a_part(self) -> None:
+        text = Text("F.Silkscreen", True, (-0.5, 6.0, 0.5, 6.8))
+        crowd = [part(f"C{i}", x, y) for i, (x, y) in enumerate(
+            [(-2, -1.1), (2, -1.1), (-2, 0), (2, 0), (-2, 1.1), (0, 1.1), (2, 1.1)], start=10)]
+        wall = Pad("1", "GND", 0, -1.1, (-1.0, -1.6, 1.0, -0.6), frozenset({"F.Cu"}), "")
+        can = Footprint("J9", "Shield_Can_20x20", 0, 0, 0, "F", "/", (-10, -10, 10, 10), (wall,))
+        open_side = Board((part("R1", 0, 0, text=text), *crowd))
+        walled = Board((part("R1", 0, 0, text=text), *crowd, can))
+        self.assertIn("room beside it", assembly.check_designator_placement(open_side, self.config)[0].message)
+        self.assertEqual(assembly.check_designator_placement(walled, self.config), [])
+
     def test_designator_inside_a_shield_frame_is_not_nearer_the_frame(self) -> None:
         good = part("R1", 0, 0, text=Text("F.Silkscreen", True, (-0.5, 0.8, 0.5, 1.6)))
         shield = Footprint("J9", "Shield_Frame", 0, 0, 0, "F", "/", (-20, -20, 20, 20), (pad("1", "GND", 19, 19),))

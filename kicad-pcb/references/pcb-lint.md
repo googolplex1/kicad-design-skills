@@ -209,8 +209,11 @@ hides their ratsnest once zones are filled.
 - Parts in between block only on the same side, or with through-hole pads.
   An enclosure, such as a shield frame whose outline contains other parts,
   never blocks and never counts as the part nearest a designator.
-- Designator rules apply to parts in the bill of materials. Logos, net ties
-  and mounting holes are usually excluded from it and need no designator.
+- Designator rules apply to parts in the bill of materials, except mounting
+  holes (`mounting_holes`), net ties (`net_ties`) and enclosures such as
+  shield cans: they need no designator even when they are listed. When the
+  linter looks for room beside a part, an enclosure's pads, such as a shield
+  can's wall, take up room.
 - A run ends at a pad, a via, a branch or a free end. Track pieces meeting
   elsewhere belong to one run.
 - A net is fast when its name matches `fast_nets` or its net class is in

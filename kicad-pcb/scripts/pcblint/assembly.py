@@ -16,17 +16,24 @@ def _has_pads(fp: Footprint) -> bool:
     return bool(fp.pads)
 
 
-def _marked(fp: Footprint) -> bool:
-    """Return whether a footprint is an assembled part that needs a designator."""
-    return fp.in_bom and _has_pads(fp) and fp.ref_text is not None
+def _marked(fp: Footprint, config: Config, shells: set[str]) -> bool:
+    """Return whether a footprint is an assembled part that needs a designator.
+
+    Mounting holes, net ties and enclosures such as shield cans need none,
+    even when they are in the bill of materials.
+    """
+    name = f"{fp.ref} {fp.footprint}"
+    return (fp.in_bom and _has_pads(fp) and fp.ref_text is not None and fp.ref not in shells
+            and not re.search(config.mounting_holes, name) and not re.search(config.net_ties, name))
 
 
 def check_hidden_designators(board: Board, config: Config) -> list[Finding]:
     """MK001: reference designators are shown, unless the project agreed otherwise."""
+    shells = enclosures(board)
     return [
         Finding("MK001", "warning", (fp.ref,), f"{fp.ref} designator is hidden", fp.x, fp.y)
         for fp in board.footprints
-        if _marked(fp) and fp.ref_text is not None and not fp.ref_text.visible
+        if _marked(fp, config, shells) and fp.ref_text is not None and not fp.ref_text.visible
     ]
 
 
@@ -62,7 +69,8 @@ def check_designator_placement(board: Board, config: Config) -> list[Finding]:
 
     A designator placed away from its part, or nearer another part, is
     accepted where the parts around it leave no room beside it, as in a dense
-    group of small passives.
+    group of small passives. The pads of an enclosure, such as a shield can's
+    wall, take up room too.
     """
     findings = []
     shells = enclosures(board)
@@ -71,7 +79,7 @@ def check_designator_placement(board: Board, config: Config) -> list[Finding]:
     limits = (min(xs), min(ys), max(xs), max(ys)) if xs else None
     for fp in board.footprints:
         text = fp.ref_text
-        if not _marked(fp) or text is None or not text.visible:
+        if not _marked(fp, config, shells) or text is None or not text.visible:
             continue
         problems = []
         text_side = "B" if text.layer.startswith("B.") else "F"
@@ -90,6 +98,7 @@ def check_designator_placement(board: Board, config: Config) -> list[Finding]:
                           if o.ref != fp.ref and o.ref_text is not None
                           and o.ref_text.visible and o.ref_text.layer == text.layer]
             obstacles += [p.bbox for o in board.footprints if o.ref != fp.ref for p in o.pads if p.through_hole]
+            obstacles += [p.bbox for o in board.footprints if o.ref in shells and o.side == text_side for p in o.pads]
             obstacles += list(board.silk.get(text.layer, ()))
             room = _room_beside(fp, text, obstacles, limits)
             if room and own > config.designator_gap_mm:
