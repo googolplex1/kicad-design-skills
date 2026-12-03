@@ -86,6 +86,14 @@ It lints every board with the default settings and prints the change in
 findings per rule and per board since its last run. Its snapshots name the
 boards, so they stay in `.scratch/corpus-runs`.
 
+To lint another set of boards, such as the agents' layouts in a benchmark
+checkout, give the folder, a pattern and an output folder in `.scratch`:
+
+```text
+"C:/Program Files/KiCad/10.0/bin/python.exe" -I tools/lint_corpus.py C:/path/pcb_bench/runs ^
+    --pattern "*/cases/*/work/case/project/*.kicad_pcb" --out .scratch/bench-runs
+```
+
 To measure how often a rule is right, label a sample of its findings. With a
 Python that has PyMuPDF, run:
 

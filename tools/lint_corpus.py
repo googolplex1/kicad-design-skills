@@ -3,14 +3,24 @@
 Run it with KiCad 10's bundled Python, from the repository root::
 
     "<KiCad>/bin/python.exe" -I tools/lint_corpus.py [CORPUS] [--stage placement|routing|release]
+        [--pattern GLOB] [--out FOLDER]
 
 The corpus is a folder of KiCad projects, by default ``.scratch``, which Git
 ignores. Each run writes a snapshot with the findings of every board to
-``CORPUS/corpus-runs`` and prints the change in findings per rule and per
-board since the last snapshot of the same stage. Snapshots name the boards,
-so they stay in the corpus folder and are never committed. Boards whose
-file content equals an earlier board's are skipped as copies, and so are
-the labelling tool's working copies in ``CORPUS/labels``.
+``--out``, by default ``CORPUS/corpus-runs``, and prints the change in
+findings per rule and per board since the last snapshot of the same corpus,
+pattern and stage there. Snapshots name the boards, so they stay out of the
+repository. Boards whose file content equals an earlier board's are skipped
+as copies, and so are the labelling tool's working copies in
+``CORPUS/labels``.
+
+``--pattern`` selects the boards, relative to the corpus. For the agents'
+submitted boards in a pcb_bench checkout, for example::
+
+    tools/lint_corpus.py C:/path/pcb_bench/runs --pattern "*/cases/*/work/case/project/*.kicad_pcb"
+        --out .scratch/bench-runs
+
+The runner only reads the corpus.
 
 Exit 0 when every board was linted, 2 when a board could not be loaded.
 The linter's own exit codes do not apply: findings are the point here.
@@ -41,6 +51,8 @@ from pcblint.rules import STAGES, lint
 VERSION = 1
 CHANGED_BOARD_LIMIT = 15
 LABEL_FOLDER = "labels"  # tools/label_findings.py keeps working copies of boards there
+DEFAULT_PATTERN = "**/*.kicad_pcb"
+DEFAULT_CORPUS = (REPO / ".scratch").resolve().as_posix()
 
 
 @dataclass
@@ -64,15 +76,16 @@ class BoardRun:
     outline: list[float] | None = None
 
 
-def find_boards(corpus: Path, skip: Sequence[Path]) -> tuple[list[Path], list[Path]]:
+def find_boards(corpus: Path, skip: Sequence[Path], pattern: str = DEFAULT_PATTERN) -> tuple[list[Path], list[Path]]:
     """Return the corpus boards in path order and the copies left out because an earlier board has their content.
 
-    Boards under the ``skip`` folders and in KiCad's backup folders are left out.
+    Boards are the files matching ``pattern`` under the corpus. Those under
+    the ``skip`` folders and in KiCad's backup folders are left out.
     """
     boards: list[Path] = []
     copies: list[Path] = []
     seen: set[str] = set()
-    for path in sorted(corpus.rglob("*.kicad_pcb")):
+    for path in sorted(corpus.glob(pattern)):
         if any(folder in path.parents for folder in skip) or any(part.endswith("-backups") for part in path.parts):
             continue
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -113,14 +126,18 @@ def commit() -> str:
     return head + ("-dirty" if dirty else "")
 
 
-def previous_snapshot(folder: Path, stage: str) -> dict[str, Any] | None:
-    """Return the newest snapshot of a stage in the folder, or None."""
+def previous_snapshot(folder: Path, stage: str, corpus: str, pattern: str) -> dict[str, Any] | None:
+    """Return the newest snapshot in the folder of the same stage, corpus and pattern, or None.
+
+    Snapshots written before corpus and pattern were recorded count as the default corpus and pattern.
+    """
     for path in sorted(folder.glob(f"*-{stage}.json"), reverse=True):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(data, dict) and data.get("version") == VERSION:
+        if (isinstance(data, dict) and data.get("version") == VERSION
+                and data.get("corpus", DEFAULT_CORPUS) == corpus and data.get("pattern", DEFAULT_PATTERN) == pattern):
             return data
     return None
 
@@ -167,21 +184,25 @@ def compare_lines(before: dict[str, Any] | None, after: dict[str, Any]) -> list[
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser."""
     parser = argparse.ArgumentParser(description="Lint a local board corpus and compare with the previous run.")
-    parser.add_argument("corpus", type=Path, nargs="?", default=REPO / ".scratch",
+    parser.add_argument("corpus", type=Path, nargs="?", default=Path(DEFAULT_CORPUS),
                         help="folder searched for .kicad_pcb files (default: .scratch)")
     parser.add_argument("--stage", choices=STAGES, default="routing", help="linter stage (default: routing)")
+    parser.add_argument("--pattern", default=DEFAULT_PATTERN,
+                        help=f"boards to lint, as a glob relative to the corpus (default: {DEFAULT_PATTERN})")
+    parser.add_argument("--out", type=Path, help="folder for snapshots (default: CORPUS/corpus-runs)")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the corpus and print the comparison; return 2 when a board failed, else 0."""
     args = build_parser().parse_args(argv)
-    out = args.corpus / "corpus-runs"
-    boards, copies = find_boards(args.corpus, (out, args.corpus / LABEL_FOLDER))
+    out = args.out or args.corpus / "corpus-runs"
+    corpus = args.corpus.resolve().as_posix()
+    boards, copies = find_boards(args.corpus, (out, args.corpus / LABEL_FOLDER), args.pattern)
     if not boards:
-        print(f"error: no .kicad_pcb files under {args.corpus}", file=sys.stderr)
+        print(f"error: no boards match {args.pattern} under {args.corpus}", file=sys.stderr)
         return 2
-    before = previous_snapshot(out, args.stage)
+    before = previous_snapshot(out, args.stage, corpus, args.pattern)
     start = time.perf_counter()
     runs: dict[str, Any] = {}
     for path in boards:
@@ -193,6 +214,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     created = datetime.now().astimezone()
     snapshot = {
         "version": VERSION, "created": created.isoformat(timespec="seconds"), "commit": commit(),
+        "corpus": corpus, "pattern": args.pattern,
         "stage": args.stage, "seconds": round(time.perf_counter() - start, 1),
         "copies": [p.relative_to(args.corpus).as_posix() for p in copies], "boards": runs,
     }
