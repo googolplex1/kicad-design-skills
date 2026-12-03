@@ -28,7 +28,9 @@ missing views and embeds ``prelabels.json`` when it exists.
 
 ``table`` reads the labels exported from the page and prints the precision
 table and the default severity each rule earns. Only the findings that are
-warnings count, and findings labelled unsure count as unlabelled: a rule
+warnings count, findings labelled unsure count as unlabelled, and findings
+the latest snapshot no longer has (the rule was changed since labelling)
+(matched by board, rule, position and subjects) are listed apart: a rule
 stays a warning when at least 12 in 15 (80 %) of its labelled warning
 findings are real or style. Info findings are tallied beside them, as
 candidates for removal.
@@ -659,21 +661,33 @@ def table(corpus: Path, labels_file: Path | None) -> int:
     items = [Item(**entry) for entry in json.loads((labels / "sample.json").read_text(encoding="utf-8"))]
     data = json.loads((labels_file or labels / "labels.json").read_text(encoding="utf-8"))
     chosen: dict[str, dict[str, str]] = data["labels"]
+    snapshot = latest_snapshot(corpus)
+    produced = {(board, f["rule"], round(f["x"], 2), round(f["y"], 2), *f["subjects"])
+                for board, entry in snapshot["boards"].items() for f in entry.get("findings", [])}
+    current = [item for item in items
+               if (item.board, item.rule, round(item.x, 2), round(item.y, 2), *item.subjects) in produced]
+    print(f"Snapshot {snapshot.get('created', '?')} at commit {snapshot.get('commit', '?')}", end="\n\n")
 
     def count(group: list[Item], label: str) -> int:
         return sum(chosen.get(i.id, {}).get("label") == label for i in group)
 
-    print("| Rule | Title | Real | Style | Not real | Unsure | Real or style | Info findings real or style | Default |")
-    print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
+    def good(group: list[Item]) -> int:
+        return count(group, "real") + count(group, "style")
+
+    print("| Rule | Title | Real | Style | Not real | Unsure | Real or style | Info findings real or style "
+          "| Dropped since labelling: real or style | Default |")
+    print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
     for rule in sorted({item.rule for item in items}):
-        warnings = [item for item in items if item.rule == rule and item.severity == "warning"]
-        infos = [item for item in items if item.rule == rule and item.severity != "warning"]
+        warnings = [item for item in current if item.rule == rule and item.severity == "warning"]
+        infos = [item for item in current if item.rule == rule and item.severity != "warning"]
+        dropped = [item for item in items if item.rule == rule and item not in current]
         real, style, wrong, unsure = (count(warnings, label) for label in LABELS)
         decided = real + style + wrong
         default = "warning" if decided and (real + style) * PER_RULE >= BAR * decided else "info"
-        info = f"{count(infos, 'real') + count(infos, 'style')} of {len(infos)}" if infos else "none sampled"
+        info = f"{good(infos)} of {len(infos)}" if infos else "none sampled"
+        gone = f"{good(dropped)} of {len(dropped)}" if dropped else "none"
         print(f"| {rule} | {RULES[rule].title} | {real} | {style} | {wrong} | {unsure} | "
-              f"{real + style} of {decided} | {info} | {default} |")
+              f"{real + style} of {decided} | {info} | {gone} | {default} |")
     sources = Counter(entry.get("source", "") for entry in chosen.values())
     print("\nLabels by source: " + ", ".join(f"{source or 'none'} {n}" for source, n in sorted(sources.items())))
     return 0
