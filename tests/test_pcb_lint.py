@@ -12,7 +12,7 @@ import unittest
 scripts = Path(__file__).resolve().parents[1] / "kicad-pcb/scripts"
 sys.path.insert(0, str(scripts))
 
-from pcblint import assembly, cli, kicad_backend, placement, report, routing
+from pcblint import assembly, cli, kicad_backend, placement, report, routing, state
 from pcblint import rules as registry
 from pcblint.geometry import distance
 from pcblint.model import Board, Config, Finding, Footprint, Ignore, Pad, Text, Track, Via
@@ -391,7 +391,8 @@ class ConfigAndCliTests(unittest.TestCase):
     def run_cli(self, *args: str) -> tuple[int, str]:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            code = cli.main(["board.kicad_pcb", *args], loader=lambda path, refill: self.board)
+            stored = () if {"--state", "--no-state"} & set(args) else ("--no-state",)
+            code = cli.main(["board.kicad_pcb", *stored, *args], loader=lambda path, refill: self.board)
         return code, out.getvalue()
 
     def test_every_rule_code_is_registered_with_a_category(self) -> None:
@@ -424,13 +425,69 @@ class ConfigAndCliTests(unittest.TestCase):
         self.assertEqual(registry.lint(self.board, disabled).findings, ())
         self.assertEqual(registry.lint(self.board, strict).findings, ())
 
-    def test_cli_exit_codes_json_output_and_baseline(self) -> None:
+    def test_cli_exit_codes_and_json_output(self) -> None:
         code, out = self.run_cli("--format", "json")
         self.assertEqual(code, 1)
         self.assertEqual(json.loads(out)["findings"][0]["rule"], "PL002")
-        baseline = self.dir / "baseline.json"
-        self.assertEqual(self.run_cli("--write-baseline", str(baseline))[0], 0)
-        self.assertEqual(self.run_cli("--baseline", str(baseline))[0], 0)
+
+    def test_stored_set_reports_only_changes_and_keeps_new_findings_new(self) -> None:
+        stored = str(self.dir / "stored.json")
+        hole = part("H1", 90, 90, ("",), footprint="MountingHole")
+        first_pair = (part("C1", 0, 0), part("C2", 0.15, 3))
+        second_pair = (part("R1", 20, 0, footprint="R_0402"), part("R2", 20.2, 3, footprint="R_0402"))
+        self.board = Board((*first_pair, hole))
+        code, out = self.run_cli("--state", stored)
+        self.assertEqual((code, out.split(";")[0]), (0, "pcblint: first run, 1 warnings and 0 info stored as known"))
+        self.assertEqual(self.run_cli("--state", stored)[0], 0)
+        self.board = Board((*first_pair, *second_pair, hole))
+        for _ in range(2):
+            code, out = self.run_cli("--state", stored)
+            self.assertEqual(code, 1)
+            self.assertIn("1 new warnings", out)
+            self.assertIn("R1 and R2", out)
+            self.assertNotIn("C1 and C2", out)
+        aligned = (part("C1", 0, 0), part("C2", 0, 3))
+        self.board = Board((*aligned, *second_pair, hole))
+        code, out = self.run_cli("--state", stored)
+        self.assertEqual(code, 1)
+        self.assertIn("1 fixed", out)
+        self.assertIn("Fixed (1):\n  PL002 C1, C2", out)
+        self.assertEqual(self.run_cli("--state", stored, "--accept")[0], 0)
+        self.assertEqual(self.run_cli("--state", stored)[0], 0)
+        self.board = Board((*first_pair, *second_pair, hole))
+        code, out = self.run_cli("--state", stored, "--format", "json")
+        data = json.loads(out)
+        self.assertEqual((code, data["summary"]["new_warnings"]), (1, 1))
+        self.assertEqual({f["subjects"][0]: f["status"] for f in data["findings"]}, {"C1": "new", "R1": "known"})
+
+    def test_rules_that_did_not_run_keep_their_stored_entries(self) -> None:
+        stored = str(self.dir / "stored.json")
+        self.assertEqual(self.run_cli("--state", stored)[0], 0)
+        self.write("off.toml", 'disable = ["PL002"]\n')
+        code, out = self.run_cli("--state", stored, "--config", str(self.dir / "off.toml"))
+        self.assertEqual(code, 0)
+        self.assertNotIn("fixed;", out.replace("0 fixed;", ""))
+        self.assertIn("0 new warnings", self.run_cli("--state", stored)[1])
+
+    def test_findings_sharing_rule_and_subjects_are_told_apart_by_position(self) -> None:
+        def jog(x: float) -> Finding:
+            return Finding("RT003", "warning", ("N", "F.Cu"), "jog", x, 0)
+        stored = state.stored_from([jog(0), jog(10)])
+        change = state.compare(stored, [jog(0.5), jog(10.2), jog(30)], frozenset({"RT003"}))
+        self.assertEqual([f.x for f in change.new], [30])
+        self.assertEqual(change.kept, {("RT003", "N", "F.Cu"): [(0.5, 0), (10.2, 0)]})
+        gone = state.compare(stored, [jog(10.2)], frozenset({"RT003"}))
+        self.assertEqual((gone.new, gone.fixed), ((), ((("RT003", "N", "F.Cu"), (0, 0)),)))
+
+    def test_stored_set_files_are_named_per_board(self) -> None:
+        a, b = state.default_path(Path("x/board.kicad_pcb")), state.default_path(Path("y/board.kicad_pcb"))
+        self.assertNotEqual(a, b)
+        self.assertEqual(a, state.default_path(Path("x/../x/board.kicad_pcb")))
+        self.assertTrue(a.name.startswith("board-"))
+
+    def test_bad_stored_set_and_accept_without_one_exit_with_2(self) -> None:
+        self.assertEqual(self.run_cli("--state", str(self.write("bad.json", "[]")))[0], 2)
+        self.assertEqual(self.run_cli("--no-state", "--accept")[0], 2)
 
     def test_footprint_exception_suppresses_its_rule_and_reports_misuse(self) -> None:
         def with_field(fp: Footprint, field: str) -> Footprint:
@@ -483,7 +540,6 @@ class ConfigAndCliTests(unittest.TestCase):
             self.assertEqual(cli.main(["x.kicad_pcb"], loader=broken), 2)
         self.assertIn("internal error", err.getvalue())
         self.assertEqual(self.run_cli("--config", str(self.dir / "missing.toml"))[0], 2)
-        self.assertEqual(self.run_cli("--baseline", str(self.dir / "missing.json"))[0], 2)
         self.assertEqual(self.run_cli("--select", "PL999")[0], 2)
 
     def test_pcbnew_older_than_kicad_10_is_refused(self) -> None:

@@ -12,9 +12,9 @@ import time
 import traceback
 from typing import Any
 
-from . import placement, report
+from . import placement, report, state
 from .model import Board, Config, Ignore
-from .rules import RULES, LintResult, lint, select
+from .rules import RULES, lint, select
 
 Loader = Callable[[Path, bool], Board]
 
@@ -64,93 +64,81 @@ def _load_kicad(path: Path, refill: bool) -> Board:
 def build_parser() -> argparse.ArgumentParser:
     """Return the argument parser of the linter."""
     parser = argparse.ArgumentParser(description="Lint a KiCad PCB for layout-quality findings.")
+    add_lint_arguments(parser)
+    return parser
+
+
+def add_lint_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the linter's arguments to ``parser``; the check command shares them."""
     parser.add_argument("board", type=Path, help="the .kicad_pcb file")
     parser.add_argument("--config", type=Path, help="TOML file with thresholds, disabled rules and ignores")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--select", metavar="RULES", help="show every finding of these rule codes or categories, "
                         "comma-separated, such as PL001,readability")
     parser.add_argument("--all", action="store_true", help="show every finding and the ratsnest numbers per sheet")
-    parser.add_argument("--baseline", type=Path, help="suppress findings recorded in this baseline")
-    parser.add_argument("--write-baseline", type=Path, help="record current findings as accepted")
+    stored = parser.add_mutually_exclusive_group()
+    stored.add_argument("--state", type=Path, metavar="FILE",
+                        help="keep the stored set of known findings in FILE instead of the user's cache folder")
+    stored.add_argument("--no-state", action="store_true", help="report every finding without a stored set")
+    parser.add_argument("--accept", action="store_true",
+                        help="store every current finding as known; only when starting on an existing board "
+                        "or with the user's agreement")
     parser.add_argument("--no-refill", action="store_true", help="use the zone fills saved in the file")
-    return parser
 
 
 def main(argv: Sequence[str] | None = None, loader: Loader = _load_kicad) -> int:
     """Run the linter from the command line and return the exit code.
 
-    Exit 0: no warnings; 1: warnings remain; 2: invalid input or an error in
-    the linter itself.
+    Exit 0: nothing new against the stored set; 1: new warnings, or any
+    warning without a stored set; 2: invalid input or an error in the linter
+    itself.
     """
     args = build_parser().parse_args(argv)
     try:
-        return _run(args, loader)
+        outcome = run_lint(args, loader)
     except ModuleNotFoundError as error:
         if error.name != "pcbnew":
             raise
         print("pcbnew not found: run with KiCad's bundled Python, such as "
               '"C:/Program Files/KiCad/10.0/bin/python.exe"', file=sys.stderr)
+        return 2
     except (OSError, ValueError, TypeError, RuntimeError) as error:
         print(f"error: {error}", file=sys.stderr)
+        return 2
     except Exception:  # noqa: BLE001 - a linter bug exits with 2 so that it cannot pass for findings
         traceback.print_exc()
         print("error: internal error in the linter; see the traceback above", file=sys.stderr)
-    return 2
+        return 2
+    if args.format == "json":
+        print(json.dumps(report.format_json(outcome), indent=1))
+    else:
+        print(report.format_text(outcome, select(args.select) if args.select else None, args.all))
+    return outcome.exit_code()
 
 
-def _run(args: argparse.Namespace, loader: Loader) -> int:
-    """Lint the board named in ``args``, print the report and return the exit code."""
+def run_lint(args: argparse.Namespace, loader: Loader) -> report.Outcome:
+    """Lint the board named in ``args``, update its stored set and return the outcome."""
     start = time.perf_counter()
     config = load_config(args.config)
-    chosen = select(args.select) if args.select else None
+    if args.select:
+        select(args.select)
+    if args.accept and args.no_state:
+        raise ValueError("--accept needs a stored set; remove --no-state")
     board = loader(args.board, not args.no_refill)
     if not board.footprints:
         raise ValueError(f"no footprints loaded from {args.board}")
     result = lint(board, config)
-    findings = list(result.findings)
-    if args.baseline:
-        accepted = set(json.loads(args.baseline.read_text(encoding="utf-8")))
-        findings = [f for f in findings if f.fingerprint() not in accepted]
-    if args.write_baseline:
-        args.write_baseline.write_text(
-            json.dumps(sorted(f.fingerprint() for f in findings), indent=1), encoding="utf-8")
-    result = replace(result, findings=tuple(findings))
     metrics = placement.placement_metrics(board, config)
-    seconds = time.perf_counter() - start
-    if args.format == "json":
-        print(json.dumps(_json(result, metrics, seconds), indent=1))
+    if args.no_state:
+        return report.Outcome(result, metrics, time.perf_counter() - start)
+    path = args.state or state.default_path(args.board)
+    stored = state.load(path)
+    change = state.compare(stored or {}, result.findings, result.evaluated)
+    if stored is None or args.accept:
+        mode = "first" if stored is None else "accepted"
+        kept = {k: v for k, v in (stored or {}).items() if k[0] not in result.evaluated}
+        state.save(path, args.board, kept | state.stored_from(result.findings))
     else:
-        print(_text(result, metrics, seconds, chosen, args.all))
-    return 1 if any(f.severity == "warning" for f in findings) and not args.write_baseline else 0
-
-
-def _text(result: LintResult, metrics: dict[str, Any], seconds: float,
-          chosen: frozenset[str] | None, show_all: bool) -> str:
-    """Return the text report: a headline, counts per category, details and ratsnest numbers."""
-    warnings = [f for f in result.findings if f.severity == "warning"]
-    lines = [(f"pcblint: {len(warnings)} warnings, {len(result.findings) - len(warnings)} info"
-              f"{report.suppressed_text(result)} ({seconds:.1f} s)")]
-    lines += report.category_lines(result.findings)
-    if show_all:
-        lines += report.detail_lines(result.findings, "Findings", None)
-    elif chosen is not None:
-        lines += report.detail_lines([f for f in result.findings if f.rule in chosen], "Selected findings", None)
-    else:
-        lines += report.detail_lines(warnings, "Warnings", report.DETAIL_LIMIT)
-    lines += report.metric_lines(metrics, per_sheet=show_all)
-    return "\n".join(lines)
-
-
-def _json(result: LintResult, metrics: dict[str, Any], seconds: float) -> dict[str, Any]:
-    """Return the JSON report: a summary, every finding with its category, and the metrics."""
-    warnings = sum(f.severity == "warning" for f in result.findings)
-    return {
-        "summary": {
-            "warnings": warnings, "info": len(result.findings) - warnings,
-            "suppressed": {"lint_exceptions": result.excepted, "config_ignores": result.ignored,
-                           "disabled_rules": result.disabled},
-            "seconds": round(seconds, 2),
-        },
-        "findings": [report.finding_dict(f) for f in report.ordered(result.findings)],
-        "metrics": metrics,
-    }
+        mode = "compared"
+        state.save(path, args.board, change.kept)
+    return report.Outcome(result, metrics, time.perf_counter() - start, mode, change, path)

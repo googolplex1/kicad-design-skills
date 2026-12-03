@@ -15,3 +15,4 @@ Terms with a settled meaning in these skills.
 | Project brief | The one project-level record of constraints and preferences, reused through schematic, PCB and ordering. |
 | Reference plane | The copper area, usually ground, that carries a signal's return current directly under its trace. |
 | Run | A continuous routed path between meaningful endpoints such as pads, vias and branch points. Not a single KiCad track segment, and not a whole net. |
+| Stored set | The PCB linter's record of the findings it knows for one board. A finding not in it is new and stays new until it is fixed, gets a lint exception, or is accepted with `--accept`. Fixed findings leave it by themselves. |

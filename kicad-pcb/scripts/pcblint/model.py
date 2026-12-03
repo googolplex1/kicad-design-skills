@@ -125,10 +125,6 @@ class Finding:
     x: float
     y: float
 
-    def fingerprint(self) -> str:
-        """Return a stable identity used by baselines."""
-        return f"{self.rule}|{'|'.join(self.subjects)}|{self.x:.1f}|{self.y:.1f}"
-
 
 @dataclass(frozen=True)
 class Ignore:

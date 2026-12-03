@@ -21,22 +21,50 @@ with KiCad. On Windows:
 | `--config pcblint.toml` | Thresholds, net and part patterns, disabled rules and accepted findings; see the [example](../assets/pcblint.toml) |
 | `--select PL001,readability` | Show every finding of these rule codes or categories |
 | `--all` | Show every finding, and the ratsnest numbers for each sheet |
-| `--format json` | Machine-readable summary, findings with their categories, and metrics |
-| `--write-baseline accepted.json` | Record the current findings as accepted |
-| `--baseline accepted.json` | Report only findings that are not in the baseline |
+| `--format json` | Machine-readable summary, findings with their categories and status, and metrics |
+| `--state FILE` | Keep the stored set in this file instead of the user's cache folder |
+| `--no-state` | Report every finding, without a stored set |
+| `--accept` | Store every current finding as known; see [the stored set](#the-stored-set) |
 | `--no-refill` | Use the zone fills saved in the file instead of refilling |
 
-The text report is short by default. Its first line counts warnings and info
-findings and says how many findings lint exceptions, config ignores and
+The text report is short by default. Its first line says how many warnings and
+info findings are new and how many were fixed since the last run, gives the
+totals, and says how many findings lint exceptions, config ignores and
 disabled rules suppressed. One line per category follows, with the count of
-each rule, then the first 20 warnings and the ratsnest totals. Use `--select`
-or `--all` to see the rest.
+each rule. Then come the new warnings, the first 20 of them, the fixed
+findings and the ratsnest totals. Use `--select` or `--all` to see the rest.
 
-Exit code 0 means no warnings remain, 1 means warnings remain, and 2 means an
-error: invalid input, a `pcbnew` module older than KiCad 10, or a bug in the
-linter. Info findings do not affect the exit code. The linter reads the saved
-board, so save it before running. It refills zones in memory, so zone checks
-see current copper; it never writes the board file.
+Exit code 0 means nothing new, 1 means new warnings, and 2 means an error:
+invalid input, a `pcbnew` module older than KiCad 10, or a bug in the linter.
+Without a stored set, every warning counts as new. Info findings do not affect
+the exit code. The linter reads the saved board, so save it before running. It
+refills zones in memory, so zone checks see current copper; it never writes
+the board file.
+
+## The stored set
+
+The linter keeps a stored set of the findings it knows for each board, by
+default in the user's cache folder (`%LOCALAPPDATA%\pcblint` on Windows,
+`~/.cache/pcblint` elsewhere). It compares every run with that set:
+
+- On the first run for a board, every finding is stored as known, and the run
+  passes.
+- A finding not in the set is new. It stays new on every run until it is
+  fixed, gets a [recorded reason](#accepting-a-finding), or is accepted with
+  `--accept`. Running the linter again does not clear it.
+- A fixed finding leaves the set. If it comes back, it is new again.
+- Findings of rules that did not run, such as disabled rules, keep their
+  entries.
+
+A finding is identified by its rule and its subjects, the references or the
+net and layer it names. Findings with the same rule and subjects are told
+apart by position. Renumbering references or renaming a net therefore makes
+the affected findings new once.
+
+Use `--accept` only when starting work on an existing board, or with the
+user's agreement, never to get past a new finding. The headline always says
+how many warnings are known, which are accepted for now and not resolved.
+A lasting acceptance needs a recorded reason.
 
 ## Rules
 
@@ -192,8 +220,8 @@ subjects = ["R*", "C*", "L*", "TP*"]
 reason = "Passives are placed from the interactive HTML BOM; see the assembly notes."
 ```
 
-Use a baseline only for an existing board whose earlier findings are accepted
-as a whole, so that later runs show new findings only.
+`--accept` only defers findings; it records no reason. See
+[the stored set](#the-stored-set).
 
 The thresholds are project defaults, tuned on one 4-layer board with 318
 parts and checked against eight hand-routed boards and ten published designs
