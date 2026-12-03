@@ -1,4 +1,4 @@
-"""Marking, test access, mounting and solderability rules: MK001-MK002, TP001-TP002, MH001, MF001."""
+"""Marking, test access, mounting, solderability and outline rules: MK001-MK002, TP001-TP002, MH001, MF001-MF002."""
 
 from __future__ import annotations
 
@@ -154,6 +154,24 @@ def check_mounting(board: Board, config: Config) -> list[Finding]:
     return [Finding(
         "MH001", "info", ("board",),
         "The board has no mounting holes; record how it is held in the project notes",
+        (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2,
+    )]
+
+
+def check_outline(board: Board, config: Config) -> list[Finding]:
+    """MF002: the Edge.Cuts items form closed shapes.
+
+    Without a closed outline, KiCad and the edge rules use a box around the
+    Edge.Cuts items, and a fabricator has to guess where to cut.
+    """
+    if board.outline_closed:
+        return []
+    xs = [x for polygon in board.outline for x, _ in polygon] or [0.0]
+    ys = [y for polygon in board.outline for _, y in polygon] or [0.0]
+    return [Finding(
+        "MF002", "warning", ("board",),
+        "The Edge.Cuts outline is not closed (a gap or a loose line); KiCad and the edge rules use a box "
+        "around it. The full check's DRC names the gaps",
         (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2,
     )]
 

@@ -376,6 +376,14 @@ class AssemblyTests(unittest.TestCase):
         self.assertEqual([(f.rule, f.severity) for f in assembly.check_mounting(bare, self.config)], [("MH001", "info")])
         self.assertEqual(assembly.check_mounting(held, self.config), [])
 
+    def test_open_outline_is_reported_at_the_middle_of_its_box(self) -> None:
+        box = ((0.0, 0.0), (40.0, 0.0), (40.0, 30.0), (0.0, 30.0))
+        closed = Board((part("R1", 5, 5),), outline=(box,))
+        open_outline = Board((part("R1", 5, 5),), outline=(box,), outline_closed=False)
+        self.assertEqual(assembly.check_outline(closed, self.config), [])
+        found = assembly.check_outline(open_outline, self.config)
+        self.assertEqual([(f.rule, f.severity, f.x, f.y) for f in found], [("MF002", "warning", 20.0, 15.0)])
+
 
 class EmptyBoardTests(unittest.TestCase):
     def test_an_empty_board_gets_no_findings(self) -> None:
@@ -754,6 +762,26 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertEqual(counts, {"PL001": 1, "PL002": 1, "RT001": 1, "TP001": 1, "MK001": 1, "MH001": 1,
                                   "RT006": 3})
         self.assertIn("C2", next(f for f in result.findings if f.rule == "PL001").subjects)
+
+    def test_backend_keeps_the_box_of_an_outline_with_a_loose_line(self) -> None:
+        import pcbnew  # type: ignore[import-not-found]
+
+        board = pcbnew.LoadBoard(str(FIXTURE))
+        line = pcbnew.PCB_SHAPE(board, pcbnew.SHAPE_T_SEGMENT)
+        line.SetLayer(pcbnew.Edge_Cuts)
+        line.SetStart(pcbnew.VECTOR2I(pcbnew.FromMM(5), pcbnew.FromMM(25)))
+        line.SetEnd(pcbnew.VECTOR2I(pcbnew.FromMM(15), pcbnew.FromMM(25)))
+        board.Add(line)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "loose.kicad_pcb"
+            pcbnew.SaveBoard(str(path), board)
+            loose = kicad_backend.load_board(path, refill=False)
+        self.assertTrue(self.board.outline_closed)
+        self.assertFalse(loose.outline_closed)
+        xs = [x for polygon in loose.outline for x, _ in polygon]
+        self.assertAlmostEqual(min(xs), -0.05, places=3)
+        self.assertAlmostEqual(max(xs), 40.05, places=3)
+        self.assertIn("MF002", {f.rule for f in registry.lint(loose, Config(), "placement").findings})
 
     def test_full_check_runs_drc_and_proves_the_rule_file_loads(self) -> None:
         try:

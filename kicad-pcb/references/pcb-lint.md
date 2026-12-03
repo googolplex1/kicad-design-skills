@@ -149,6 +149,7 @@ A lasting acceptance needs a recorded reason.
 | RT008 | electrical | A decoupling capacitor whose ground pad has no ground via nearby, no ground pour and no direct track to its IC's ground pin | Add a ground via at the capacitor pad |
 | PW001 | electrical | A wide supply track that changes layer through a single via | Use at least two vias, more where the current needs them |
 | MF001 | manufacturing | A small passive whose pads are connected unequally: one in a solid pour, or tracks of very different widths | Use a thermal relief, or matching track widths at the pads |
+| MF002 | manufacturing | An Edge.Cuts outline that is not closed, with a gap or a loose line | Close the outline; draw a slot as a closed shape of the slot's width |
 | MK001 | readability | A hidden reference designator | Show it, or record the project's marking decision as an ignore |
 | MK002 | readability | A shown designator on the other side from its part, or far from it or clearly nearer another part although there is room beside it | Move it beside its part |
 | TP001 | manufacturing | A signal test point with no ground test point or ground connector pin within reach | Add a ground probe point nearby |
@@ -214,6 +215,10 @@ hides their ratsnest once zones are filled.
 - Right angles on supply and ground nets pass; they carry no fast edges.
 - Teardrops are zones in KiCad. The linter ignores them, so a teardrop does
   not make a pad look poured or a signal net look like a supply.
+- When the Edge.Cuts items do not form closed shapes, KiCad uses a box around
+  them as the board, in its 3D view too, and so do the linter's edge rules.
+  MF002 reports this; the full check's DRC names each gap as
+  `invalid_outline`.
 
 ## What it checks and what it leaves to DRC and inspection
 
@@ -236,6 +241,7 @@ inspection step. Statements without a measurable form stay with inspection.
 | Switching converter hot loop is small, on one layer, with no via | [Placement](placement.md#pin-owned-parts) | Inspection |
 | Current-sense resistors use Kelvin traces | [Placement](placement.md#pin-owned-parts) | Inspection |
 | Parts stay clear of the board edge | [Manufacturability](manufacturability.md) | DRC "Parts clear of board edge" |
+| The board outline is closed | [Manufacturability](manufacturability.md) | MF002; DRC `invalid_outline` |
 | The board's support and fixing are decided | [SKILL.md](../SKILL.md) | MH001 |
 | One width per run | [SKILL.md](../SKILL.md) | RT001 |
 | No kinks, tiny detours or needless direction changes | [SKILL.md](../SKILL.md) | RT002, RT003 |

@@ -101,7 +101,10 @@ class Board:
     rules that need zone fills are skipped. ``silk`` holds the outlines of
     board-level silkscreen texts and drawings per layer; rectangles count
     by their edges. ``unrouted`` counts the connections KiCad shows as
-    ratsnest lines, or is None when unknown.
+    ratsnest lines, or is None when unknown. ``outline_closed`` is False
+    when the Edge.Cuts items do not form closed shapes, for example with a
+    gap or a loose line; ``outline`` then holds KiCad's substitute, a box
+    around the Edge.Cuts items.
     """
 
     footprints: tuple[Footprint, ...]
@@ -114,6 +117,7 @@ class Board:
     copper_at: CopperQuery | None = None
     silk: Mapping[str, tuple[Rect, ...]] = field(default_factory=dict)
     unrouted: int | None = None
+    outline_closed: bool = True
 
 
 @dataclass(frozen=True)

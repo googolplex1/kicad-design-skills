@@ -21,6 +21,11 @@ step larger. Starting values that most fabricators accept without extra cost:
 Encode the floors in Board Setup and the defaults in net classes. See
 [KiCad rules](kicad-rules.md).
 
+Draw the board outline on Edge.Cuts as closed shapes. Draw a slot or an
+internal cutout as a closed shape at least as wide as the fabricator's
+smallest router bit; a single line leaves the fabricator to guess. Keep
+other drawings, such as a shield's keep-out, off Edge.Cuts.
+
 ## Solder mask and silkscreen
 
 - Keep silkscreen off pads and exposed copper. Generate Gerbers with the

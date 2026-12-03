@@ -150,9 +150,14 @@ def load_board(path: Path, refill: bool = True) -> Board:
         else:
             silk.setdefault(layer, []).append(_rect(item.GetBoundingBox()))
 
+    # KiCad reports failure both without Edge.Cuts and with an outline that is not closed. In the second
+    # case it returns a box around the Edge.Cuts items, which its 3D view uses too, so keep that box.
+    has_edges = any(item.GetLayer() == pcbnew.Edge_Cuts for item in board.GetDrawings()) or any(
+        item.GetLayer() == pcbnew.Edge_Cuts for fp in board.GetFootprints() for item in fp.GraphicalItems())
     shape = pcbnew.SHAPE_POLY_SET()
+    closed = bool(board.GetBoardPolygonOutlines(shape, True))
     outline: list[tuple[Point, ...]] = []
-    if board.GetBoardPolygonOutlines(shape, True):
+    if has_edges:
         for i in range(shape.OutlineCount()):
             chain = shape.Outline(i)
             outline.append(tuple((_mm(chain.CPoint(j).x), _mm(chain.CPoint(j).y)) for j in range(chain.PointCount())))
@@ -161,5 +166,5 @@ def load_board(path: Path, refill: bool = True) -> Board:
         tuple(footprints), tuple(tracks), tuple(vias),
         frozenset(str(z.GetNetname()) for z in zones if z.GetNetname()),
         tuple(layer_name[lid] for lid in layer_ids), tuple(outline), netclasses, copper_at,
-        {layer: tuple(rects) for layer, rects in silk.items()}, unrouted,
+        {layer: tuple(rects) for layer, rects in silk.items()}, unrouted, outline_closed=closed or not has_edges,
     )
