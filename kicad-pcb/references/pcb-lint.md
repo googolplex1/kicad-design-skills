@@ -197,7 +197,9 @@ hides their ratsnest once zones are filled.
   counts, and LN003 says so once when most IC pads lack them. A pin already
   named by a finding about its nearest capacitor is not reported again, and
   a net without any capacitor to ground is skipped. Findings are combined
-  for each IC and net.
+  for each IC and net. When the nearest capacitor on the net is farther
+  than `unowned_mm`, the message says the pin has none of its own: add one
+  rather than move a capacitor that serves another part.
 - A capacitor farther than `unowned_mm` from every IC pin is not judged from
   the capacitor's side.
 - A crystal is checked against the nearest IC pin on any of its nets. A part

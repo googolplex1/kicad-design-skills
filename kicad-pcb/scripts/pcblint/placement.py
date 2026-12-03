@@ -191,11 +191,14 @@ def _uncovered_pins(board: Board, config: Config, named: set[tuple[str, str]]) -
         for net, pins in uncovered.items():
             first, gap, cap = min(pins, key=lambda p: p[1])
             numbers = ", ".join(p.number for p, _, _ in pins)
+            nearest = (f"the nearest, {cap.ref}, is {gap:.2f} mm from pin {first.number}" if gap <= config.unowned_mm
+                       else f"the nearest capacitor on {net}, {cap.ref}, is {gap:.1f} mm away, so "
+                            f"{'they have' if len(pins) > 1 else 'the pin has'} none of {'their' if len(pins) > 1 else 'its'} own")
             findings.append(Finding(
                 "PL001", "warning", (owner.ref, net),
                 f"{owner.ref} pin{'s' if len(pins) > 1 else ''} {numbers} ({net}) "
                 f"{'have' if len(pins) > 1 else 'has'} no decoupling capacitor within "
-                f"{config.decoupling_max_mm:.1f} mm; the nearest, {cap.ref}, is {gap:.2f} mm from pin {first.number}",
+                f"{config.decoupling_max_mm:.1f} mm; {nearest}",
                 first.x, first.y,
             ))
     return findings

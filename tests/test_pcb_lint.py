@@ -117,6 +117,10 @@ class PlacementTests(unittest.TestCase):
         self.assertEqual([(f.subjects, f.message.split(";")[0]) for f in typed],
                          [(("U1", "+3V3"), "U1 pin 4 (+3V3) has no decoupling capacitor within 2.0 mm")])
         self.assertIn("the nearest, C1, is 6.10 mm from pin 4", typed[0].message)
+        far = placement.check_pin_ownership(Board((ic("power_in", "input", "power_in", "input"),
+                                                   part("C1", -3, 13, ("+3V3", "GND")))), self.config)
+        self.assertIn("the nearest capacitor on +3V3, C1, is 12.5 mm away, so the pin has none of its own",
+                      far[0].message)
         untyped = placement.check_pin_ownership(Board((ic(), cap)), self.config)
         self.assertEqual([f.message.split(" (")[0] for f in untyped], ["U1 pins 2, 4"])
         self.assertEqual(placement.check_pin_ownership(Board((ic(),)), self.config), [])
