@@ -4,7 +4,8 @@ Run it with KiCad's bundled Python, which provides the ``pcbnew`` module::
 
     "<KiCad>/bin/python.exe" -I pcb_lint.py board.kicad_pcb
 
-Exit 0: no warnings; 1: warnings remain; 2: invalid input or no ``pcbnew``.
+Exit 0: no warnings; 1: warnings remain; 2: invalid input, no ``pcbnew``
+of KiCad 10 or later, or an error in the linter itself.
 The rules live in the ``pcblint`` package next to this file; see
 references/pcb-lint.md for what they check.
 """

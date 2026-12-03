@@ -1,0 +1,175 @@
+"""The rule registry and the lint run: which checks exist and which findings remain."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+import fnmatch
+import re
+
+from . import assembly, placement, routing
+from .model import Board, Config, Finding, Ignore
+
+CATEGORIES = ("electrical", "manufacturing", "readability", "linter")
+
+
+@dataclass(frozen=True)
+class Rule:
+    """A rule's code, its one-line title and the report category it belongs to."""
+
+    code: str
+    title: str
+    category: str
+
+
+RULES: dict[str, Rule] = {rule.code: rule for rule in (
+    Rule("PL001", "Pin-owned part is far from its pin", "electrical"),
+    Rule("PL002", "Parts of one type are almost, but not exactly, aligned", "readability"),
+    Rule("PL003", "Neighbouring parts of one type are rotated differently", "readability"),
+    Rule("PL004", "Part is far from everything it connects to", "electrical"),
+    Rule("PL005", "Protection part is not the first part on a connector net", "electrical"),
+    Rule("PL006", "Decoupling capacitor is on the other side from its IC", "electrical"),
+    Rule("RT001", "Track width changes inside a run", "readability"),
+    Rule("RT002", "Two-pad connection takes a long detour", "readability"),
+    Rule("RT003", "Tiny jog, acute corner or mergeable segments", "readability"),
+    Rule("RT004", "Fast signal crosses a gap or split in its reference", "electrical"),
+    Rule("RT005", "Fast signal changes layers without a nearby ground via", "electrical"),
+    Rule("RT006", "Right-angle corner", "readability"),
+    Rule("RT007", "Fast signal runs near the board edge", "electrical"),
+    Rule("RT008", "Decoupling capacitor ground does not reach ground at the pad", "electrical"),
+    Rule("PW001", "Wide supply track changes layer through a single via", "electrical"),
+    Rule("MF001", "Small passive pads are connected unequally", "manufacturing"),
+    Rule("MK001", "Reference designator is hidden", "readability"),
+    Rule("MK002", "Reference designator is not beside its part", "readability"),
+    Rule("TP001", "Test point has no ground probe point within reach", "manufacturing"),
+    Rule("TP002", "Test point pad is too small for a probe", "manufacturing"),
+    Rule("MH001", "Board has no mounting holes", "manufacturing"),
+    Rule("LN001", "Footprint lint exception is malformed or gives no reason", "linter"),
+    Rule("LN002", "Footprint lint exception suppresses nothing", "linter"),
+)}
+
+Check = Callable[[Board, Config], list[Finding]]
+
+# Each check with the rule codes it reports.
+CHECKS: tuple[tuple[Check, tuple[str, ...]], ...] = (
+    (placement.check_pin_ownership, ("PL001",)),
+    (placement.check_alignment, ("PL002",)),
+    (placement.check_rotation, ("PL003",)),
+    (placement.check_stranded, ("PL004",)),
+    (placement.check_esd_order, ("PL005",)),
+    (placement.check_decoupling_side, ("PL006",)),
+    (routing.check_routing_geometry, ("RT001", "RT003", "RT006")),
+    (routing.check_detours, ("RT002",)),
+    (routing.check_reference, ("RT004",)),
+    (routing.check_stitching, ("RT005",)),
+    (routing.check_edge_distance, ("RT007",)),
+    (routing.check_decoupling_vias, ("RT008",)),
+    (routing.check_power_vias, ("PW001",)),
+    (assembly.check_tombstoning, ("MF001",)),
+    (assembly.check_hidden_designators, ("MK001",)),
+    (assembly.check_designator_placement, ("MK002",)),
+    (assembly.check_testpoints, ("TP001", "TP002")),
+    (assembly.check_mounting, ("MH001",)),
+)
+
+LINTER_RULES = ("LN001", "LN002")
+
+
+@dataclass(frozen=True)
+class LintResult:
+    """The findings that remain after suppression, and how many each mechanism suppressed.
+
+    ``evaluated`` holds the rule codes that ran. ``disabled`` counts findings
+    of rules listed under ``disable``, ``ignored`` those matched by an
+    ``[[ignore]]`` entry and ``excepted`` those excused by a footprint's
+    ``pcblint`` field.
+    """
+
+    findings: tuple[Finding, ...]
+    evaluated: frozenset[str]
+    disabled: int = 0
+    ignored: int = 0
+    excepted: int = 0
+
+
+def lint(board: Board, config: Config) -> LintResult:
+    """Run every check and drop findings suppressed by the config or a footprint exception."""
+    raw = [f for check, _ in CHECKS for f in check(board, config)]
+    enabled = [f for f in raw if f.rule not in config.disabled]
+    allowed = [f for f in enabled if not any(_suppresses(i, f) for i in config.ignores)]
+    exceptions, problems = footprint_exceptions(board)
+    used: set[tuple[str, str]] = set()
+    kept = []
+    for f in allowed:
+        hits = {(ref, f.rule) for ref in f.subjects if f.rule in exceptions.get(ref, ())}
+        used |= hits
+        if not hits:
+            kept.append(f)
+    evaluated = frozenset(code for _, codes in CHECKS for code in codes) | frozenset(LINTER_RULES)
+    evaluated -= config.disabled
+    positions = {fp.ref: (fp.x, fp.y) for fp in board.footprints}
+    for ref, codes in sorted(exceptions.items()):
+        for code in sorted(codes & evaluated):
+            if (ref, code) not in used:
+                problems.append(Finding(
+                    "LN002", "info", (ref,), f"{ref} has a pcblint exception for {code} that suppresses nothing",
+                    *positions[ref],
+                ))
+    linter = [f for f in problems if f.rule in evaluated]
+    return LintResult(
+        tuple(kept + linter), evaluated,
+        disabled=len(raw) - len(enabled) + len(problems) - len(linter),
+        ignored=len(enabled) - len(allowed), excepted=len(allowed) - len(kept),
+    )
+
+
+def footprint_exceptions(board: Board) -> tuple[dict[str, frozenset[str]], list[Finding]]:
+    """Read the ``pcblint`` fields of the footprints.
+
+    A field reads ``"MK002, PL003: reason"``. Returns the rule codes excused
+    for each reference, and LN001 findings for fields without known codes or
+    a reason.
+    """
+    exceptions: dict[str, frozenset[str]] = {}
+    problems = []
+    for fp in board.footprints:
+        if not fp.lint_exception.strip():
+            continue
+        head, _, reason = fp.lint_exception.partition(":")
+        codes = frozenset(re.findall(r"[A-Z]{2}\d{3}", head.upper()))
+        leftover = re.sub(r"[A-Z]{2}\d{3}|[\s,]", "", head.upper())
+        if not codes or leftover or not codes <= RULES.keys() or not reason.strip():
+            problems.append(Finding(
+                "LN001", "warning", (fp.ref,),
+                f'{fp.ref} pcblint field "{fp.lint_exception}" needs known rule codes, a colon and a reason',
+                fp.x, fp.y,
+            ))
+            continue
+        exceptions[fp.ref] = codes
+    return exceptions, problems
+
+
+def _suppresses(ignore: Ignore, finding: Finding) -> bool:
+    """Return whether an ignore entry matches a finding."""
+    if ignore.rule != finding.rule:
+        return False
+    return any(fnmatch.fnmatchcase(s, p) for s in finding.subjects for p in ignore.subjects)
+
+
+def select(spec: str) -> frozenset[str]:
+    """Return the rule codes named by a comma-separated list of codes and categories.
+
+    Raises
+    ------
+    ValueError
+        If an item is neither a known rule code nor a category.
+    """
+    codes: set[str] = set()
+    for item in (s.strip() for s in spec.split(",") if s.strip()):
+        if item.upper() in RULES:
+            codes.add(item.upper())
+        elif item.lower() in CATEGORIES:
+            codes |= {r.code for r in RULES.values() if r.category == item.lower()}
+        else:
+            raise ValueError(f"--select: {item!r} is neither a rule code nor one of {', '.join(CATEGORIES)}")
+    return frozenset(codes)

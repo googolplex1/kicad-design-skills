@@ -11,6 +11,21 @@ from typing import Any
 
 from .model import Board, Footprint, Pad, Point, Rect, Text, Track, Via
 
+MIN_KICAD = 10
+
+
+def check_version(version: str) -> None:
+    """Raise RuntimeError unless ``version``, such as ``"10.0.7"``, is KiCad 10 or later.
+
+    Older ``pcbnew`` modules lack functions the backend calls. Boards saved
+    by older KiCad versions load in KiCad 10, so only the interpreter matters.
+    """
+    major = version.split(".", 1)[0]
+    if not major.isdigit() or int(major) < MIN_KICAD:
+        raise RuntimeError(
+            f"pcbnew {version} found; the linter needs KiCad {MIN_KICAD} or later. Run it with KiCad "
+            f'{MIN_KICAD}\'s bundled Python, such as "C:/Program Files/KiCad/{MIN_KICAD}.0/bin/python.exe"')
+
 
 def _mm(value: Any) -> float:
     """Convert KiCad internal units (nanometres) to millimetres."""
@@ -30,6 +45,9 @@ def load_board(path: Path, refill: bool = True) -> Board:
     """
     import pcbnew  # type: ignore[import-not-found]
 
+    check_version(str(pcbnew.Version()))
+    if not path.is_file():
+        raise FileNotFoundError(f"board file not found: {path}")
     board = pcbnew.LoadBoard(str(path))
     if refill:
         pcbnew.ZONE_FILLER(board).Fill(board.Zones())

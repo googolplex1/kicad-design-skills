@@ -1,8 +1,10 @@
 """Behaviour of the PCB linter's rules, configuration and command line."""
+from collections.abc import Sequence
 import contextlib
 import io
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -10,9 +12,10 @@ import unittest
 scripts = Path(__file__).resolve().parents[1] / "kicad-pcb/scripts"
 sys.path.insert(0, str(scripts))
 
-from pcblint import assembly, cli, placement, routing
+from pcblint import assembly, cli, kicad_backend, placement, report, routing
+from pcblint import rules as registry
 from pcblint.geometry import distance
-from pcblint.model import Board, Config, Finding, Footprint, Pad, Text, Track, Via
+from pcblint.model import Board, Config, Finding, Footprint, Ignore, Pad, Text, Track, Via
 
 
 def pad(number: str, net: str, x: float, y: float, size: float = 0.5,
@@ -41,7 +44,7 @@ def track(net: str, x1: float, y1: float, x2: float, y2: float, width: float = 0
     return Track(net, layer, x1, y1, x2, y2, width, distance(x1, y1, x2, y2))
 
 
-def rules(findings: list[Finding]) -> list[str]:
+def rules(findings: Sequence[Finding]) -> list[str]:
     """Return the rule codes of the findings, sorted."""
     return sorted(f.rule for f in findings)
 
@@ -391,14 +394,18 @@ class ConfigAndCliTests(unittest.TestCase):
             code = cli.main(["board.kicad_pcb", *args], loader=lambda path, refill: self.board)
         return code, out.getvalue()
 
-    def test_every_rule_code_is_registered(self) -> None:
-        sources = "".join(p.read_text(encoding="utf-8") for p in (scripts / "pcblint").glob("*.py"))
-        used = {code for code in cli.RULES if f'"{code}"' in sources.replace(f'"{code}": ', "")}
-        self.assertEqual(used, set(cli.RULES))
+    def test_every_rule_code_is_registered_with_a_category(self) -> None:
+        checks = ("placement.py", "routing.py", "assembly.py", "rules.py")
+        sources = "".join((scripts / "pcblint" / name).read_text(encoding="utf-8") for name in checks)
+        reported = set(re.findall(r'Finding\(\s*"([A-Z]{2}\d{3})"', sources))
+        declared = {code for _, codes in registry.CHECKS for code in codes} | set(registry.LINTER_RULES)
+        self.assertEqual(reported, set(registry.RULES))
+        self.assertEqual(declared, set(registry.RULES))
+        self.assertTrue(all(rule.category in registry.CATEGORIES for rule in registry.RULES.values()))
 
     def test_ignore_with_reason_suppresses_matching_findings(self) -> None:
         config = cli.load_config(self.write("a.toml", '[[ignore]]\nrule = "PL002"\nsubjects = ["C*"]\nreason = "Test"\n'))
-        self.assertEqual(cli.lint(self.board, config), [])
+        self.assertEqual(registry.lint(self.board, config).findings, ())
 
     def test_ignore_without_reason_and_unknown_setting_are_errors(self) -> None:
         with self.assertRaises(ValueError):
@@ -414,8 +421,8 @@ class ConfigAndCliTests(unittest.TestCase):
     def test_disable_and_thresholds_apply(self) -> None:
         disabled = cli.load_config(self.write("d.toml", 'disable = ["PL002"]\n'))
         strict = cli.load_config(self.write("e.toml", "near_miss_mm = 0.1\n"))
-        self.assertEqual(cli.lint(self.board, disabled), [])
-        self.assertEqual(cli.lint(self.board, strict), [])
+        self.assertEqual(registry.lint(self.board, disabled).findings, ())
+        self.assertEqual(registry.lint(self.board, strict).findings, ())
 
     def test_cli_exit_codes_json_output_and_baseline(self) -> None:
         code, out = self.run_cli("--format", "json")
@@ -431,16 +438,63 @@ class ConfigAndCliTests(unittest.TestCase):
                              lint_exception=field)
         c1, c2 = part("C1", 0, 0), part("C2", 0.15, 3)
         config = Config(disabled=frozenset({"MH001"}))
-        excused = cli.lint(Board((with_field(c1, "PL002: row follows the connector pitch"), c2)), config)
-        self.assertEqual(rules(excused), [])
-        no_reason = cli.lint(Board((with_field(c1, "PL002"), c2)), config)
-        self.assertEqual(rules(no_reason), ["LN001", "PL002"])
-        unused = cli.lint(Board((with_field(c1, "PL003: kept for later"), c2)), config)
-        self.assertEqual(rules(unused), ["LN002", "PL002"])
+        excused = registry.lint(Board((with_field(c1, "PL002: row follows the connector pitch"), c2)), config)
+        self.assertEqual(rules(excused.findings), [])
+        no_reason = registry.lint(Board((with_field(c1, "PL002"), c2)), config)
+        self.assertEqual(rules(no_reason.findings), ["LN001", "PL002"])
+        unused = registry.lint(Board((with_field(c1, "PL003: kept for later"), c2)), config)
+        self.assertEqual(rules(unused.findings), ["LN002", "PL002"])
+
+    def test_suppressed_findings_are_counted_by_mechanism(self) -> None:
+        c1, c2, c3, c4 = part("C1", 0, 0), part("C2", 0.15, 3), part("R1", 20, 0), part("R2", 20.1, 3)
+        excused = Footprint(c1.ref, c1.footprint, c1.x, c1.y, c1.rotation, c1.side, c1.sheet, c1.bbox, c1.pads,
+                            lint_exception="PL002: follows the connector pitch")
+        board = Board((excused, c2, c3, c4, part("H1", 9, 9, ("",), footprint="MountingHole")))
+        ignore = Ignore("PL002", ("R*",), "Test")
+        result = registry.lint(board, Config(ignores=(ignore,)))
+        self.assertEqual((result.findings, result.excepted, result.ignored, result.disabled), ((), 1, 1, 0))
+        disabled = registry.lint(board, Config(disabled=frozenset({"PL002"})))
+        self.assertEqual((disabled.findings, disabled.disabled), ((), 2))
+        self.assertNotIn("PL002", disabled.evaluated)
+
+    def test_text_report_is_compact_until_asked_for_more(self) -> None:
+        self.board = Board(tuple(part(f"C{i}", 10.0 * i, 0) for i in range(30))
+                           + tuple(part(f"C{i}", 10.0 * (i - 30) + 0.1, 3) for i in range(30, 60))
+                           + (part("H1", 900, 9, ("",), footprint="MountingHole"),))
+        code, out = self.run_cli()
+        self.assertEqual(code, 1)
+        self.assertIn(f"first {report.DETAIL_LIMIT} of", out)
+        self.assertLess(len(out.splitlines()), report.DETAIL_LIMIT + 8)
+        self.assertIn("readability:", out)
+        full = self.run_cli("--select", "readability")[1]
+        self.assertGreater(len(full.splitlines()), report.DETAIL_LIMIT + 8)
+        self.assertEqual(len(self.run_cli("--all")[1].splitlines()), len(full.splitlines()))
+
+    def test_json_report_carries_categories_and_suppression(self) -> None:
+        data = json.loads(self.run_cli("--format", "json")[1])
+        self.assertEqual(data["findings"][0]["category"], "readability")
+        self.assertEqual(data["summary"]["warnings"], 1)
+        self.assertIn("lint_exceptions", data["summary"]["suppressed"])
+
+    def test_every_error_exits_with_2(self) -> None:
+        def broken(path: Path, refill: bool) -> Board:
+            raise KeyError("bug")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cli.main(["x.kicad_pcb"], loader=broken), 2)
+        self.assertIn("internal error", err.getvalue())
+        self.assertEqual(self.run_cli("--config", str(self.dir / "missing.toml"))[0], 2)
+        self.assertEqual(self.run_cli("--baseline", str(self.dir / "missing.json"))[0], 2)
+        self.assertEqual(self.run_cli("--select", "PL999")[0], 2)
+
+    def test_pcbnew_older_than_kicad_10_is_refused(self) -> None:
+        kicad_backend.check_version("10.0.7")
+        for old in ("9.0.0", "8.0.4", "unknown"):
+            with self.assertRaisesRegex(RuntimeError, "KiCad 10"):
+                kicad_backend.check_version(old)
 
     def test_missing_pcbnew_exits_with_2(self) -> None:
         def no_pcbnew(path: Path, refill: bool) -> Board:
-            raise ModuleNotFoundError("pcbnew")
+            raise ModuleNotFoundError("No module named 'pcbnew'", name="pcbnew")
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(cli.main(["x.kicad_pcb"], loader=no_pcbnew), 2)
         self.assertIn("bundled Python", err.getvalue())

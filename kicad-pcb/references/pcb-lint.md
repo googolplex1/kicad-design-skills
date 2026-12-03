@@ -19,47 +19,61 @@ with KiCad. On Windows:
 | Option | Effect |
 | --- | --- |
 | `--config pcblint.toml` | Thresholds, net and part patterns, disabled rules and accepted findings; see the [example](../assets/pcblint.toml) |
-| `--format json` | Machine-readable findings and metrics |
+| `--select PL001,readability` | Show every finding of these rule codes or categories |
+| `--all` | Show every finding, and the ratsnest numbers for each sheet |
+| `--format json` | Machine-readable summary, findings with their categories, and metrics |
 | `--write-baseline accepted.json` | Record the current findings as accepted |
 | `--baseline accepted.json` | Report only findings that are not in the baseline |
 | `--no-refill` | Use the zone fills saved in the file instead of refilling |
 
-Exit code 0 means no warnings remain, 1 means warnings remain, and 2 means
-invalid input or a missing `pcbnew` module. Info findings do not affect the
-exit code. The linter reads the saved board, so save it before running. It
-refills zones in memory, so zone checks see current copper; it never writes
-the board file.
+The text report is short by default. Its first line counts warnings and info
+findings and says how many findings lint exceptions, config ignores and
+disabled rules suppressed. One line per category follows, with the count of
+each rule, then the first 20 warnings and the ratsnest totals. Use `--select`
+or `--all` to see the rest.
+
+Exit code 0 means no warnings remain, 1 means warnings remain, and 2 means an
+error: invalid input, a `pcbnew` module older than KiCad 10, or a bug in the
+linter. Info findings do not affect the exit code. The linter reads the saved
+board, so save it before running. It refills zones in memory, so zone checks
+see current copper; it never writes the board file.
 
 ## Rules
 
-| Code | Reports | Typical fix |
-| --- | --- | --- |
-| PL001 | A decoupling capacitor or crystal whose pad gap to its IC pin exceeds the limit, or with another part in between | Move the part to its pin; if it serves something else, record that |
-| PL002 | Two parts of one footprint type that are out of line by a small offset | Align them exactly |
-| PL003 | Neighbouring parts of one type with different rotations | Use one rotation, or record why connectivity needs another |
-| PL004 | A passive or diode far from every part it connects to | Move it to the end of the connection it serves, such as a series resistor to its driver |
-| PL005 | A part on a connector net that sits nearer the connector pin than the protection part | Make the protection part the first part on the net |
-| PL006 | A decoupling capacitor on the other side of the board from its IC | Move it to the IC's side, or record why it cannot go there |
-| RT001 | A width change inside a run, other than a short neck-down into a pad, via or branch | Use one width for the run, or record the reason for the transition |
-| RT002 | A two-pad connection routed much longer than the direct distance | Reroute, or move the parts |
-| RT003 | S-shaped jogs, hairpins, acute corners; as info, collinear pieces and offsets narrower than half the track | Straighten or merge the pieces |
-| RT004 | A fast track that runs along a gap in its reference copper, crosses a gap the return current must detour around, or changes reference net | Reroute over unbroken reference copper |
-| RT005 | A fast via that changes the reference layer with no ground via within reach; over a power plane, a capacitor to ground also passes | Add a ground via next to the signal via |
-| RT006 | A right-angle corner on a signal net (info) | Use two 45° bends when you next touch the route; do not reroute for it alone |
-| RT007 | A fast track near the board edge | Move it inward, over reference copper |
-| RT008 | A decoupling capacitor whose ground pad has no ground via nearby, no ground pour and no direct track to its IC's ground pin | Add a ground via at the capacitor pad |
-| PW001 | A wide supply track that changes layer through a single via | Use at least two vias, more where the current needs them |
-| MF001 | A small passive whose pads are connected unequally: one in a solid pour, or tracks of very different widths | Use a thermal relief, or matching track widths at the pads |
-| MK001 | A hidden reference designator | Show it, or record the project's marking decision as an ignore |
-| MK002 | A shown designator on the other side from its part, or far from it or clearly nearer another part although there is room beside it | Move it beside its part |
-| TP001 | A signal test point with no ground test point or ground connector pin within reach | Add a ground probe point nearby |
-| TP002 | A test pad smaller than a probe tip needs | Use a pad of about 1 mm |
-| MH001 | A board without mounting holes (info) | Record how the board is held |
-| LN001 | A footprint `pcblint` field without known rule codes or a reason | Correct the field |
-| LN002 | A footprint `pcblint` field that suppresses nothing (info) | Remove it |
+| Code | Category | Reports | Typical fix |
+| --- | --- | --- | --- |
+| PL001 | electrical | A decoupling capacitor or crystal whose pad gap to its IC pin exceeds the limit, or with another part in between | Move the part to its pin; if it serves something else, record that |
+| PL002 | readability | Two parts of one footprint type that are out of line by a small offset | Align them exactly |
+| PL003 | readability | Neighbouring parts of one type with different rotations | Use one rotation, or record why connectivity needs another |
+| PL004 | electrical | A passive or diode far from every part it connects to | Move it to the end of the connection it serves, such as a series resistor to its driver |
+| PL005 | electrical | A part on a connector net that sits nearer the connector pin than the protection part | Make the protection part the first part on the net |
+| PL006 | electrical | A decoupling capacitor on the other side of the board from its IC | Move it to the IC's side, or record why it cannot go there |
+| RT001 | readability | A width change inside a run, other than a short neck-down into a pad, via or branch | Use one width for the run, or record the reason for the transition |
+| RT002 | readability | A two-pad connection routed much longer than the direct distance | Reroute, or move the parts |
+| RT003 | readability | S-shaped jogs, hairpins, acute corners; as info, collinear pieces and offsets narrower than half the track | Straighten or merge the pieces |
+| RT004 | electrical | A fast track that runs along a gap in its reference copper, crosses a gap the return current must detour around, or changes reference net | Reroute over unbroken reference copper |
+| RT005 | electrical | A fast via that changes the reference layer with no ground via within reach; over a power plane, a capacitor to ground also passes | Add a ground via next to the signal via |
+| RT006 | readability | A right-angle corner on a signal net (info) | Use two 45° bends when you next touch the route; do not reroute for it alone |
+| RT007 | electrical | A fast track near the board edge | Move it inward, over reference copper |
+| RT008 | electrical | A decoupling capacitor whose ground pad has no ground via nearby, no ground pour and no direct track to its IC's ground pin | Add a ground via at the capacitor pad |
+| PW001 | electrical | A wide supply track that changes layer through a single via | Use at least two vias, more where the current needs them |
+| MF001 | manufacturing | A small passive whose pads are connected unequally: one in a solid pour, or tracks of very different widths | Use a thermal relief, or matching track widths at the pads |
+| MK001 | readability | A hidden reference designator | Show it, or record the project's marking decision as an ignore |
+| MK002 | readability | A shown designator on the other side from its part, or far from it or clearly nearer another part although there is room beside it | Move it beside its part |
+| TP001 | manufacturing | A signal test point with no ground test point or ground connector pin within reach | Add a ground probe point nearby |
+| TP002 | manufacturing | A test pad smaller than a probe tip needs | Use a pad of about 1 mm |
+| MH001 | manufacturing | A board without mounting holes (info) | Record how the board is held |
+| LN001 | linter | A footprint `pcblint` field without known rule codes or a reason | Correct the field |
+| LN002 | linter | A footprint `pcblint` field that suppresses nothing (info) | Remove it |
 
-The report ends with ratsnest numbers for each sheet: lines, total length and
-crossings. Compare them before and after a placement change. Ground nets,
+Electrical findings affect how the circuit works, manufacturing findings
+affect fabrication, assembly and test, and readability findings affect how
+easily a person can review, assemble and debug the board. Linter findings
+concern the lint exceptions themselves.
+
+The ratsnest numbers count lines, total length and crossings, in total and,
+with `--all`, for each sheet. Compare them before and after a placement
+change. Ground nets,
 nets with copper zones and nets with many pads are left out, as KiCad mostly
 hides their ratsnest once zones are filled.
 
