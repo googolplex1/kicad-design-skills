@@ -55,7 +55,7 @@ with KiCad. On Windows:
 
 | Option | Effect |
 | --- | --- |
-| `--config pcblint.toml` | Thresholds, net and part patterns, disabled rules and accepted findings; see the [example](../assets/pcblint.toml) |
+| `--config pcblint.toml` | Thresholds, net and part patterns, rule severities, disabled rules and accepted findings; see the [example](../assets/pcblint.toml) |
 | `--stage placement` | Run the rules of one [stage](#stages): `placement`, `routing` (the default) or `release` |
 | `--strict` | Fail on every warning, not only on new ones |
 | `--select PL001,readability` | Show every finding of these rule codes or categories |
@@ -134,8 +134,8 @@ A lasting acceptance needs a recorded reason.
 | Code | Category | Reports | Typical fix |
 | --- | --- | --- | --- |
 | PL001 | electrical | A decoupling capacitor or crystal whose pad gap to its IC pin exceeds the limit, or with another part in between | Move the part to its pin; if it serves something else, record that |
-| PL002 | readability | Two parts of one footprint type that are out of line by a small offset | Align them exactly |
-| PL003 | readability | Neighbouring parts of one type with different rotations | Use one rotation, or record why connectivity needs another |
+| PL002 | readability | Two parts of one footprint type that are out of line by a small offset (info by default) | Align them exactly |
+| PL003 | readability | Neighbouring parts of one type with different rotations (info by default) | Use one rotation, or record why connectivity needs another |
 | PL004 | electrical | A passive or diode far from every part it connects to | Move it to the end of the connection it serves, such as a series resistor to its driver |
 | PL005 | electrical | A part on a connector net that sits nearer the connector pin than the protection part | Make the protection part the first part on the net |
 | PL006 | electrical | A decoupling capacitor on the other side of the board from its IC | Move it to the IC's side, or record why it cannot go there |
@@ -147,16 +147,26 @@ A lasting acceptance needs a recorded reason.
 | RT006 | readability | A right-angle corner on a signal net (info) | Use two 45° bends when you next touch the route; do not reroute for it alone |
 | RT007 | electrical | A fast track near the board edge | Move it inward, over reference copper |
 | RT008 | electrical | A decoupling capacitor whose ground pad has no ground via nearby, no ground pour and no direct track to its IC's ground pin | Add a ground via at the capacitor pad |
-| PW001 | electrical | A wide supply track that changes layer through a single via | Use at least two vias, more where the current needs them |
+| PW001 | electrical | A wide supply track that changes layer through a single via (info by default) | Use at least two vias, more where the current needs them |
 | MF001 | manufacturing | A small passive whose pads are connected unequally: one in a solid pour, or tracks of very different widths | Use a thermal relief, or matching track widths at the pads |
 | MF002 | manufacturing | An Edge.Cuts outline that is not closed, with a gap or a loose line | Close the outline; draw a slot as a closed shape of the slot's width |
-| MK001 | readability | A hidden reference designator | Show it, or record the project's marking decision as an ignore |
-| MK002 | readability | A shown designator on the other side from its part, or far from it or clearly nearer another part although there is room beside it | Move it beside its part |
+| MK001 | readability | A hidden reference designator (info by default) | Show it, or record the project's marking decision as an ignore |
+| MK002 | readability | A shown designator on the other side from its part, or far from it or clearly nearer another part although there is room beside it (info by default) | Move it beside its part |
 | TP001 | manufacturing | A signal test point with no ground test point or ground connector pin within reach | Add a ground probe point nearby |
 | TP002 | manufacturing | A test pad smaller than a probe tip needs | Use a pad of about 1 mm |
 | MH001 | manufacturing | A board without mounting holes (info) | Record how the board is held |
 | LN001 | linter | A footprint `pcblint` field without known rule codes or a reason | Correct the field |
 | LN002 | linter | A footprint `pcblint` field that suppresses nothing (info) | Remove it |
+
+Rules marked "info by default" report their findings as info, because in
+the labelled sample below fewer than 80 % of their findings were worth a
+look. A project can raise one back to a warning, or lower another rule to
+info, in its config:
+
+```toml
+[severity]
+PL002 = "warning"   # this project aligns every passive row exactly
+```
 
 Electrical findings affect how the circuit works, manufacturing findings
 affect fabrication, assembly and test, and readability findings affect how
@@ -219,6 +229,50 @@ hides their ratsnest once zones are filled.
   them as the board, in its 3D view too, and so do the linter's edge rules.
   MF002 reports this; the full check's DRC names each gap as
   `invalid_outline`.
+
+## Precision of the rules
+
+On 2026-12-03, the ten rules with the most findings on a local corpus of 20
+boards (own hand-routed designs and published open designs) were sampled, 15
+findings each, and labelled with three views of each finding: real (worth
+fixing or a recorded reason), style (right, but only appearance or house
+style), not real (the rule misread the board, or the layout is fine), or
+unsure. A rule stays a warning when at least 12 in 15 (80 %) of its labelled
+warning findings are real or style; unsure findings count as unlabelled.
+
+| Rule | Real | Style | Not real | Unsure | Real or style | Info findings real or style | Default |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| MF001 | 8 | 6 | 0 | 1 | 14 of 14 | none sampled | warning |
+| MK001 | 1 | 5 | 9 | 0 | 6 of 15 | none sampled | info |
+| MK002 | 1 | 9 | 5 | 0 | 10 of 15 | none sampled | info |
+| PL001 | 6 | 4 | 0 | 0 | 10 of 10 | 0 of 5 | warning |
+| PL002 | 0 | 11 | 4 | 0 | 11 of 15 | none sampled | info |
+| PL003 | 0 | 6 | 9 | 0 | 6 of 15 | none sampled | info |
+| PL006 | 3 | 4 | 0 | 8 | 7 of 7 | none sampled | warning |
+| PW001 | 3 | 6 | 6 | 0 | 9 of 15 | none sampled | info |
+| RT003 | 0 | 5 | 0 | 0 | 5 of 5 | 0 of 10 | warning |
+| RT005 | 5 | 7 | 3 | 0 | 12 of 15 | none sampled | warning |
+
+How far to trust it:
+
+- Of the 150 labels, the designer chose 12, and 5 more follow from the
+  designer's notes and corrections. Sonnet agents pre-labelled the other
+  133 from contact sheets. All 12 of the designer's labels differ from the
+  agents' pre-labels: the agents were too strict on MK002, too lenient on
+  PL001 and too unsure on MF001. How many pre-labels the designer saw and
+  left in place is not known, so treat rows without designer labels
+  (PL002, PL003, PL006, PW001, RT003, RT005) as estimates.
+- The corpus boards are mostly finished, deliberate layouts. On them, a
+  finding is more often a conscious choice than on a board in progress, so
+  the table likely understates precision on new layouts.
+- PL006 rests on 7 decided findings: the views did not show the IC on the
+  other side.
+- The info variants of PL001 (a capacitor far from every pin) and RT003
+  (offsets of micrometres, mergeable pieces) were never worth a look in the
+  sample; they are candidates for removal.
+
+Rerun the sample and the labels after changing a rule; see
+[tools/label_findings.py](../../tools/label_findings.py).
 
 ## What it checks and what it leaves to DRC and inspection
 

@@ -52,6 +52,11 @@ designator_margin_mm = 0.25 # MK002: how much nearer another part must be to cou
 testpoint_ground_mm = 10.0  # TP001: distance to the nearest ground probe point
 testpoint_min_mm = 0.8      # TP002: smallest test pad
 
+# Severity per rule, "warning" or "info", overriding the rule's default
+# (references/pcb-lint.md lists which rules default to info and why).
+# [severity]
+# PL002 = "warning"
+
 # Accepted findings. Subjects are references or net names; * and ? match.
 # [[ignore]]
 # rule = "MK001"

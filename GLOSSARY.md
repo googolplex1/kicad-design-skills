@@ -6,6 +6,7 @@ Terms with a settled meaning in these skills.
 | --- | --- |
 | Anchor part | The part placed first in a functional block, usually the one with the most connections, such as an MCU or converter IC. The block is arranged around it. |
 | Canary rule | A custom DRC rule that always produces a violation. If it does not appear in the report, KiCad did not load the rule file. |
+| Default severity | The severity a PCB linter rule reports unless the project's config sets another in `[severity]`. A rule defaults to warning when at least 80 % of its labelled corpus findings were real or style, and to info otherwise. |
 | Finding | One reported issue from DRC or the PCB linter. It has a rule code, a location and a message. |
 | Lint exception | A recorded reason that suppresses a PCB linter finding, like `# noqa` in code: a `pcblint` field on the part, an `[[ignore]]` entry or a disabled rule in the project's linter config. |
 | Floorplan | The assignment of functional blocks to board regions before individual parts are placed. |

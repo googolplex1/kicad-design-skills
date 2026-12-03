@@ -1,6 +1,7 @@
 """Behaviour of the PCB linter's rules, configuration and command line."""
 from collections.abc import Sequence
 import contextlib
+from dataclasses import replace
 import hashlib
 import importlib.util
 import io
@@ -399,8 +400,16 @@ class NetNameTests(unittest.TestCase):
             self.assertFalse(config.is_ground(net), net)
 
 
+def pl002_as_warning(case: unittest.TestCase) -> None:
+    """Report PL002 as a warning during a test, as the command-line tests use its near miss to fail a run."""
+    patcher = mock.patch.dict(registry.RULES, {"PL002": replace(registry.RULES["PL002"], severity="warning")})
+    patcher.start()
+    case.addCleanup(patcher.stop)
+
+
 class ConfigAndCliTests(unittest.TestCase):
     def setUp(self) -> None:
+        pl002_as_warning(self)
         self.board = Board((part("C1", 0, 0), part("C2", 0.15, 3), part("H1", 9, 9, ("",), footprint="MountingHole")))
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
@@ -428,6 +437,24 @@ class ConfigAndCliTests(unittest.TestCase):
         self.assertEqual(reported, set(registry.RULES))
         self.assertEqual(declared, set(registry.RULES))
         self.assertTrue(all(rule.category in registry.CATEGORIES for rule in registry.RULES.values()))
+
+    def test_rules_below_the_precision_bar_report_info_unless_the_config_raises_them(self) -> None:
+        board = Board((part("C1", 0, 0), part("C2", 0.15, 3)))
+
+        def severities(config: Config) -> list[str]:
+            return [f.severity for f in registry.lint(board, config).findings if f.rule == "PL002"]
+
+        with mock.patch.dict(registry.RULES, {"PL002": replace(registry.RULES["PL002"], severity="info")}):
+            self.assertEqual(severities(Config()), ["info"])
+            self.assertEqual(severities(Config(severity={"PL002": "warning"})), ["warning"])
+        self.assertEqual(severities(Config(severity={"PL002": "info"})), ["info"])
+
+    def test_severity_table_needs_known_rules_and_levels(self) -> None:
+        config = cli.load_config(self.write("s.toml", '[severity]\nPL002 = "info"\nMK001 = "warning"\n'))
+        self.assertEqual(dict(config.severity), {"PL002": "info", "MK001": "warning"})
+        for text in ('[severity]\nPL999 = "info"\n', '[severity]\nPL002 = "error"\n', 'severity = "info"\n'):
+            with self.assertRaises(ValueError):
+                cli.load_config(self.write("t.toml", text))
 
     def test_ignore_with_reason_suppresses_matching_findings(self) -> None:
         config = cli.load_config(self.write("a.toml", '[[ignore]]\nrule = "PL002"\nsubjects = ["C*"]\nreason = "Test"\n'))
@@ -703,6 +730,9 @@ class DrcDigestTests(unittest.TestCase):
 
 
 class CheckTests(unittest.TestCase):
+    def setUp(self) -> None:
+        pl002_as_warning(self)
+
     def test_full_check_fails_on_any_part_and_names_it(self) -> None:
         metrics = placement.placement_metrics(Board(()), Config())
         outcome = report.Outcome(registry.LintResult((), frozenset()), metrics, 1.0)
@@ -802,7 +832,7 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertEqual(data["custom_rules"]["status"], "loaded")
         self.assertEqual(data["drc"]["unconnected"], 1)
         self.assertEqual([v["type"] for v in data["drc"]["failing"]], ["unconnected_items"])
-        self.assertEqual(data["problems"], ["linter 5 warnings", "DRC 1 failing"])
+        self.assertEqual(data["problems"], ["linter 3 warnings", "DRC 1 failing"])
 
 
 if __name__ == "__main__":

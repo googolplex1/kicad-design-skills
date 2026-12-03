@@ -143,9 +143,14 @@ class Ignore:
 
 @dataclass(frozen=True)
 class Config:
-    """Thresholds in millimetres, name patterns and per-project settings."""
+    """Thresholds in millimetres, name patterns and per-project settings.
+
+    ``severity`` maps rule codes to "warning" or "info" and overrides the
+    rules' default severities.
+    """
 
     disabled: frozenset[str] = frozenset()
+    severity: Mapping[str, str] = field(default_factory=dict)
     ground_nets: str = r"^(GND\w*|[ADPS]GND\w*|VSS\w*|0V)$"
     supply_nets: str = r"^\+|^-\d|^V(CC|DD|BUS|BAT|IN|SYS)|\d+V\d*|PWR|SUPPLY"
     fast_nets: str = r"CLK|SCK|XIN|XOUT|XTAL|USB_?D|D[+-]$|_D[PMN]$|QSPI|SDIO|MOSI|MISO|_RF|RF_"

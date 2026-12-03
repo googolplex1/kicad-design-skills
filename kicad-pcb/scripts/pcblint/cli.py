@@ -14,7 +14,7 @@ from typing import Any
 
 from . import placement, report, state
 from .model import Board, Config, Ignore
-from .rules import RULES, STAGES, lint, select
+from .rules import RULES, SEVERITIES, STAGES, lint, select
 
 Loader = Callable[[Path, bool], Board]
 
@@ -36,7 +36,11 @@ def load_config(path: Path | None) -> Config:
     unknown_rules = disabled - RULES.keys()
     if unknown_rules:
         raise ValueError(f"{path}: unknown rules in disable: {sorted(unknown_rules)}")
-    known = set(Config.__dataclass_fields__) - {"ignores", "disabled"}
+    severity = data.pop("severity", {})
+    if not isinstance(severity, dict) or not all(
+            code in RULES and level in SEVERITIES for code, level in severity.items()):
+        raise ValueError(f"{path}: [severity] maps known rule codes to {' or '.join(map(repr, SEVERITIES))}")
+    known = set(Config.__dataclass_fields__) - {"ignores", "disabled", "severity"}
     unknown = set(data) - known
     if unknown:
         raise ValueError(f"{path}: unknown settings: {sorted(unknown)}")
@@ -51,7 +55,7 @@ def load_config(path: Path | None) -> Config:
         if type(value) is not type(default):
             raise ValueError(f"{path}: {key} must be a {type(default).__name__}")
         settings[key] = value
-    return replace(defaults, disabled=disabled, ignores=tuple(ignores), **settings)
+    return replace(defaults, disabled=disabled, severity=dict(severity), ignores=tuple(ignores), **settings)
 
 
 def _load_kicad(path: Path, refill: bool) -> Board:

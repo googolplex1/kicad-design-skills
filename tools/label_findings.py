@@ -22,13 +22,17 @@ and view for pre-labelling, and the page ``index.html`` go to
 missing views and embeds ``prelabels.json`` when it exists.
 
 ``table`` reads the labels exported from the page and prints the precision
-table and the default severity each rule earns: a warning needs at least
-12 of its 15 findings labelled real or style.
+table and the default severity each rule earns. Only the findings that are
+warnings count, and findings labelled unsure count as unlabelled: a rule
+stays a warning when at least 12 in 15 (80 %) of its labelled warning
+findings are real or style. Info findings are tallied beside them, as
+candidates for removal.
 """
 
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 import json
@@ -446,7 +450,7 @@ textarea{width:100%;height:120px;font:12px ui-monospace,Consolas,monospace}
  <b>style</b>: right, but only a matter of appearance or house style here; still worth a look.
  <b>not real</b>: the rule misread the board, or the layout is fine as it is.
  <b>unsure</b>: the views do not show enough to decide.
- A rule stays a warning if at least BAR of its PER_RULE findings are real or style.</p>
+ A rule stays a warning if at least BAR in PER_RULE of its labelled warning findings are real or style.</p>
  <p>The pre-label is selected until you choose; your choices stay in this browser. When done, download
  <code>labels.json</code> and save it as <code>LABELS_DIR/labels.json</code>. Views are centred on the finding;
  the render and the bottom side are seen from that side, the other views from the top. Click a view to open it.</p>
@@ -476,16 +480,18 @@ function stats() {
     const c = current(item.id);
     if (c.source === "user") user++;
     const r = rules[item.rule] || (rules[item.rule] = {n: 0, good: 0, open: 0});
+    if (item.severity !== "warning") continue;
+    if (!c.label || c.label === "unsure") { r.open++; continue; }
     r.n++;
     if (c.label === "real" || c.label === "style") r.good++;
-    if (!c.label || c.label === "unsure") r.open++;
   }
   document.getElementById("progress").textContent = `${user} of ${ITEMS.length} chosen by you`;
   for (const [rule, r] of Object.entries(rules)) {
     const el = document.getElementById("stat-" + rule);
-    el.textContent = `${r.good} of ${r.n} real or style` + (r.open ? `, ${r.open} open` : "") +
-      (r.good >= BAR ? ": warning" : ": info");
-    el.className = "stat " + (r.good >= BAR ? "ok" : "low");
+    const warning = r.n > 0 && r.good * PER_RULE >= BAR * r.n;
+    el.textContent = `warnings: ${r.good} of ${r.n} labelled real or style` + (r.open ? `, ${r.open} open` : "") +
+      (warning ? ": stays a warning" : ": info");
+    el.className = "stat " + (warning ? "ok" : "low");
   }
 }
 function choose(id, field, value) {
@@ -534,7 +540,7 @@ function build() {
   document.getElementById("copy").addEventListener("click", () => navigator.clipboard.writeText(exportLabels()));
   stats();
 }
-const BAR = BAR_VALUE;
+const BAR = BAR_VALUE, PER_RULE = PER_RULE_VALUE;
 build();
 </script></body></html>
 """
@@ -548,8 +554,8 @@ def write_page(labels: Path, items: list[Item]) -> Path:
     def embed(value: Any) -> str:
         return json.dumps(value, ensure_ascii=False).replace("</", "<\\/")
 
-    text = (PAGE.replace("BAR_VALUE", str(BAR)).replace("BAR of", f"{BAR} of")
-            .replace("PER_RULE findings", f"{PER_RULE} findings").replace("LABELS_DIR", labels.resolve().as_posix())
+    text = (PAGE.replace("BAR_VALUE", str(BAR)).replace("PER_RULE_VALUE", str(PER_RULE))
+            .replace("BAR in PER_RULE", f"{BAR} in {PER_RULE}").replace("LABELS_DIR", labels.resolve().as_posix())
             .replace("LABELS_JSON", embed(list(LABELS))).replace("PRE_JSON", embed(pre))
             .replace("ITEMS_JSON", embed([asdict(i) for i in items])))
     page = labels / "index.html"
@@ -588,18 +594,23 @@ def table(corpus: Path, labels_file: Path | None) -> int:
     items = [Item(**entry) for entry in json.loads((labels / "sample.json").read_text(encoding="utf-8"))]
     data = json.loads((labels_file or labels / "labels.json").read_text(encoding="utf-8"))
     chosen: dict[str, dict[str, str]] = data["labels"]
-    print("| Rule | Title | Real | Style | Not real | Unsure | Real or style | Default |")
-    print("| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |")
+
+    def count(group: list[Item], label: str) -> int:
+        return sum(chosen.get(i.id, {}).get("label") == label for i in group)
+
+    print("| Rule | Title | Real | Style | Not real | Unsure | Real or style | Info findings real or style | Default |")
+    print("| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |")
     for rule in sorted({item.rule for item in items}):
-        group = [item for item in items if item.rule == rule]
-        counts = {label: sum(chosen.get(i.id, {}).get("label") == label for i in group) for label in LABELS}
-        good = counts["real"] + counts["style"]
-        default = "warning" if good >= BAR else "info"
-        print(f"| {rule} | {RULES[rule].title} | {counts['real']} | {counts['style']} | {counts['not real']} | "
-              f"{counts['unsure']} | {good} of {len(group)} | {default} |")
-    pre = sum(entry.get("source") == "pre" for entry in chosen.values())
-    if pre:
-        print(f"\n{pre} labels are pre-labels that were not changed on the page.")
+        warnings = [item for item in items if item.rule == rule and item.severity == "warning"]
+        infos = [item for item in items if item.rule == rule and item.severity != "warning"]
+        real, style, wrong, unsure = (count(warnings, label) for label in LABELS)
+        decided = real + style + wrong
+        default = "warning" if decided and (real + style) * PER_RULE >= BAR * decided else "info"
+        info = f"{count(infos, 'real') + count(infos, 'style')} of {len(infos)}" if infos else "none sampled"
+        print(f"| {rule} | {RULES[rule].title} | {real} | {style} | {wrong} | {unsure} | "
+              f"{real + style} of {decided} | {info} | {default} |")
+    sources = Counter(entry.get("source", "") for entry in chosen.values())
+    print("\nLabels by source: " + ", ".join(f"{source or 'none'} {n}" for source, n in sorted(sources.items())))
     return 0
 
 

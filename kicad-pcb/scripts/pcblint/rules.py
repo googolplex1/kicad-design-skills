@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import fnmatch
 import re
 
@@ -12,26 +12,32 @@ from .model import Board, Config, Finding, Ignore
 
 CATEGORIES = ("electrical", "manufacturing", "readability", "linter")
 STAGES = ("placement", "routing", "release")
+SEVERITIES = ("warning", "info")
 
 
 @dataclass(frozen=True)
 class Rule:
-    """A rule's code, its one-line title, its report category and the first stage it runs at.
+    """A rule's code, its one-line title, its report category, the first stage it runs at and its default severity.
 
     Placement rules run at every stage. Routing rules judge copper, so they
-    run at the routing and release stages only.
+    run at the routing and release stages only. ``severity`` is the highest
+    severity the rule reports unless the config sets another: with "info",
+    its warnings are reported as info. Rules whose labelled corpus findings
+    were real or style less than 80 % of the time default to "info"; see
+    the precision table in references/pcb-lint.md.
     """
 
     code: str
     title: str
     category: str
     stage: str
+    severity: str = "warning"
 
 
 RULES: dict[str, Rule] = {rule.code: rule for rule in (
     Rule("PL001", "Pin-owned part is far from its pin", "electrical", "placement"),
-    Rule("PL002", "Parts of one type are almost, but not exactly, aligned", "readability", "placement"),
-    Rule("PL003", "Neighbouring parts of one type are rotated differently", "readability", "placement"),
+    Rule("PL002", "Parts of one type are almost, but not exactly, aligned", "readability", "placement", "info"),
+    Rule("PL003", "Neighbouring parts of one type are rotated differently", "readability", "placement", "info"),
     Rule("PL004", "Part is far from everything it connects to", "electrical", "placement"),
     Rule("PL005", "Protection part is not the first part on a connector net", "electrical", "placement"),
     Rule("PL006", "Decoupling capacitor is on the other side from its IC", "electrical", "placement"),
@@ -43,11 +49,11 @@ RULES: dict[str, Rule] = {rule.code: rule for rule in (
     Rule("RT006", "Right-angle corner", "readability", "routing"),
     Rule("RT007", "Fast signal runs near the board edge", "electrical", "routing"),
     Rule("RT008", "Decoupling capacitor ground does not reach ground at the pad", "electrical", "routing"),
-    Rule("PW001", "Wide supply track changes layer through a single via", "electrical", "routing"),
+    Rule("PW001", "Wide supply track changes layer through a single via", "electrical", "routing", "info"),
     Rule("MF001", "Small passive pads are connected unequally", "manufacturing", "routing"),
     Rule("MF002", "Board outline is not closed", "manufacturing", "placement"),
-    Rule("MK001", "Reference designator is hidden", "readability", "placement"),
-    Rule("MK002", "Reference designator is not beside its part", "readability", "placement"),
+    Rule("MK001", "Reference designator is hidden", "readability", "placement", "info"),
+    Rule("MK002", "Reference designator is not beside its part", "readability", "placement", "info"),
     Rule("TP001", "Test point has no ground probe point within reach", "manufacturing", "placement"),
     Rule("TP002", "Test point pad is too small for a probe", "manufacturing", "placement"),
     Rule("MH001", "Board has no mounting holes", "manufacturing", "placement"),
@@ -139,10 +145,17 @@ def lint(board: Board, config: Config, stage: str = "routing") -> LintResult:
                 ))
     linter = [f for f in problems if f.rule in evaluated]
     return LintResult(
-        tuple(kept + linter), evaluated,
+        tuple(_capped(f, config) for f in kept + linter), evaluated,
         disabled=len(raw) - len(enabled) + len(problems) - len(linter),
         ignored=len(enabled) - len(allowed), excepted=len(allowed) - len(kept),
     )
+
+
+def _capped(finding: Finding, config: Config) -> Finding:
+    """Return the finding as info when its rule's severity, from the config or the rule's default, is info."""
+    if finding.severity == "warning" and config.severity.get(finding.rule, RULES[finding.rule].severity) == "info":
+        return replace(finding, severity="info")
+    return finding
 
 
 def footprint_exceptions(board: Board) -> tuple[dict[str, frozenset[str]], list[Finding]]:
