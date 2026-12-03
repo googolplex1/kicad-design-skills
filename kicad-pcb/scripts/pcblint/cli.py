@@ -101,24 +101,31 @@ def main(argv: Sequence[str] | None = None, loader: Loader = _load_kicad) -> int
     args = build_parser().parse_args(argv)
     try:
         outcome = run_lint(args, loader)
-    except ModuleNotFoundError as error:
-        if error.name != "pcbnew":
-            raise
-        print("pcbnew not found: run with KiCad's bundled Python, such as "
-              '"C:/Program Files/KiCad/10.0/bin/python.exe"', file=sys.stderr)
-        return 2
-    except (OSError, ValueError, TypeError, RuntimeError) as error:
-        print(f"error: {error}", file=sys.stderr)
-        return 2
-    except Exception:  # noqa: BLE001 - a linter bug exits with 2 so that it cannot pass for findings
-        traceback.print_exc()
-        print("error: internal error in the linter; see the traceback above", file=sys.stderr)
-        return 2
+    except Exception as error:  # noqa: BLE001 - every failure, a linter bug included, exits with 2
+        return handle_error(error)
     if args.format == "json":
         print(json.dumps(report.format_json(outcome), indent=1))
     else:
         print(report.format_text(outcome, select(args.select) if args.select else None, args.all))
     return outcome.exit_code()
+
+
+def handle_error(error: Exception) -> int:
+    """Print what went wrong and return exit code 2.
+
+    Expected failures, such as a missing file or an old ``pcbnew``, print one
+    line. Anything else is a bug in the linter and prints its traceback, so
+    that a failure cannot pass for findings.
+    """
+    if isinstance(error, ModuleNotFoundError) and error.name == "pcbnew":
+        print("pcbnew not found: run with KiCad's bundled Python, such as "
+              '"C:/Program Files/KiCad/10.0/bin/python.exe"', file=sys.stderr)
+    elif isinstance(error, (OSError, ValueError, TypeError, RuntimeError)):
+        print(f"error: {error}", file=sys.stderr)
+    else:
+        traceback.print_exception(error)
+        print("error: internal error in the linter; see the traceback above", file=sys.stderr)
+    return 2
 
 
 def run_lint(args: argparse.Namespace, loader: Loader) -> report.Outcome:
@@ -131,12 +138,14 @@ def run_lint(args: argparse.Namespace, loader: Loader) -> report.Outcome:
         raise ValueError("--accept needs a stored set; remove --no-state")
     strict = args.strict or args.stage == "release"
     board = loader(args.board, not args.no_refill and args.stage != "placement")
+    loaded = time.perf_counter() - start
     if not board.footprints:
         raise ValueError(f"no footprints loaded from {args.board}")
     result = lint(board, config, args.stage)
     metrics = placement.placement_metrics(board, config)
     if args.no_state:
-        return report.Outcome(result, metrics, time.perf_counter() - start, stage=args.stage, strict=strict)
+        return report.Outcome(result, metrics, time.perf_counter() - start, stage=args.stage, strict=strict,
+                              load_seconds=loaded)
     path = args.state or state.default_path(args.board)
     stored = state.load(path)
     change = state.compare(stored or {}, result.findings, result.evaluated)
@@ -147,4 +156,5 @@ def run_lint(args: argparse.Namespace, loader: Loader) -> report.Outcome:
     else:
         mode = "compared"
         state.save(path, args.board, change.kept)
-    return report.Outcome(result, metrics, time.perf_counter() - start, mode, change, path, args.stage, strict)
+    return report.Outcome(result, metrics, time.perf_counter() - start, mode, change, path, args.stage, strict,
+                          loaded)

@@ -38,7 +38,8 @@ The PCB skill's references cover [placement](kicad-pcb/references/placement.md),
 [manufacturability](kicad-pcb/references/manufacturability.md) and
 [encoding rules in KiCad](kicad-pcb/references/kicad-rules.md), with a tested
 [starter rule file](kicad-pcb/assets/starter.kicad_dru). A [PCB linter](kicad-pcb/references/pcb-lint.md)
-measures placement and routing quality that DRC does not check. Fabricator-specific
+measures placement and routing quality that DRC does not check, and a check
+command runs it with DRC as a feedback loop during layout. Fabricator-specific
 conventions are kept apart, for example for [JLCPCB](kicad-pcb/references/jlcpcb.md).
 
 ## License

@@ -23,7 +23,8 @@ class Outcome:
     ``first`` when this run created it, ``accepted`` when ``--accept`` stored
     every current finding, and ``compared`` when the run was compared with
     it. ``change`` is None in plain mode. With ``strict``, every warning
-    fails the run, whatever the stored set holds.
+    fails the run, whatever the stored set holds. ``load_seconds`` is the
+    part of ``seconds`` spent loading the board and refilling zones in KiCad.
     """
 
     result: LintResult
@@ -34,6 +35,7 @@ class Outcome:
     state_path: Path | None = None
     stage: str = "routing"
     strict: bool = False
+    load_seconds: float = 0.0
 
     @property
     def warnings(self) -> list[Finding]:
@@ -160,7 +162,7 @@ def headline(outcome: Outcome) -> str:
     else:
         text = totals
     mode = f"{outcome.stage}, strict" if outcome.strict else outcome.stage
-    return f"pcblint {mode}: {text} ({outcome.seconds:.1f} s)"
+    return f"pcblint {mode}: {text} ({outcome.seconds:.1f} s, {outcome.load_seconds:.1f} s of it loading)"
 
 
 def format_text(outcome: Outcome, chosen: frozenset[str] | None, show_all: bool) -> str:
@@ -205,7 +207,7 @@ def format_json(outcome: Outcome) -> dict[str, Any]:
         "suppressed": {"lint_exceptions": result.excepted, "config_ignores": result.ignored,
                        "disabled_rules": result.disabled},
         "stage": outcome.stage, "strict": outcome.strict, "stored_set": outcome.mode,
-        "seconds": round(outcome.seconds, 2),
+        "seconds": round(outcome.seconds, 2), "load_seconds": round(outcome.load_seconds, 2),
     }
     if change is not None:
         summary["new_warnings"] = len(outcome.new_warnings)

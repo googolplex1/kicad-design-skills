@@ -12,12 +12,12 @@ notes rather than producing an unrelated audit package for a small correction.
 | Project fit | Outline, mounting, height, connector access, stackup and assembly choices match the recorded brief; material conflicts are resolved or explicitly open; a board without a mounting provision has that recorded as a decision |
 | Footprints | Exact package and pad mapping, orientation/pin 1, relevant dimensions and assembly requirements are checked; substitutions are reconciled with the schematic |
 | Circuit intent | Critical placement, bypass ownership, current/return paths and domain boundaries are respected; expected pad/net membership and required separations remain intact |
-| Placement review | The measured [placement review](placement.md#placement-review) was run before routing and after later placement changes; its values are recorded; pin-owned parts are nearest their pins; ratsnest crossings and rotation or alignment differences have reasons |
+| Placement review | The measured [placement review](placement.md#placement-review) was run before routing and after later placement changes; its values are recorded; pin-owned parts are nearest their pins; ratsnest crossings and rotation or alignment differences have reasons; the strict full check of the placement stage passed before routing started |
 | Return paths | Fast nets run over continuous reference copper; reference-changing layer transitions have a nearby ground via; no trace crosses a plane gap; checked on the filled board |
 | Power and protection | Power widths, vias and pour necks follow a recorded current calculation; converter hot loops follow the datasheet layout; connector signals reach the ESD part before the protected circuit |
 | Routing | Required connections are routed for the claimed completion stage; widths within runs are consistent or justified; requested cleanup covers its whole stated scope |
-| Linter | The [PCB linter](pcb-lint.md) ran on the saved board; each remaining warning is fixed or accepted with a recorded reason |
-| DRC and parity | Zones freshly refilled; the custom rule file loaded, shown by the canary check; current native report inspected for unconnected items, clearances and other configured rules; schematic/PCB differences accounted for; exclusions and remaining findings explained |
+| Linter | The strict [full check](pcb-lint.md#the-check-command) of the claimed stage passed on the saved board: each warning is fixed or has a recorded reason. Findings only deferred with `--accept` do not pass it; quick checks during the work are not evidence for completion |
+| DRC and parity | The full check ran DRC with zones refilled and schematic parity; its canary check showed that the custom rule file loaded; its digest was read for failing items, counted results, ignored checks, exclusions and a skipped parity test; schematic/PCB differences accounted for; exclusions and remaining findings explained |
 | Visual review | Whole-board and relevant layer/detail views inspected for detours, neckdowns, stray copper, placement conflicts, access and unreadable or obstructed markings |
 | Markings | Designators and the required function, polarity and position markings are legible beside what they describe; each can be attributed to one part or pin; any marking left off the board was agreed for this project, not dropped or moved out of sight to resolve crowding |
 | Mechanical/debug access | Required programming/probing points and ground access are usable with the tools named in the brief; connector mating and enclosure checks have evidence; missing or approximate mechanical models are identified |
@@ -27,9 +27,10 @@ for intended changes after editing. Existing findings may be outside a local
 cleanup's scope, but are still relevant to a later release verdict. Do not
 disable a rule or exclude a violation merely to obtain a clean report.
 
-Check the resolved report path and freshness. The installed `kicad-tool` DRC
-workflow refills and saves zones; treat it as a board mutation and inspect the
-saved result. Confirm current behavior from the tool instructions/help rather
+Check the resolved report path and freshness. The full check's DRC is
+read-only for the board, project and rule files. The installed `kicad-tool`
+DRC workflow refills and saves zones; treat it as a board mutation and inspect
+the saved result. Confirm current behavior from the tool instructions/help rather
 than assuming that any direct CLI invocation also refills zones. Read reported
 findings even when the process exits successfully.
 

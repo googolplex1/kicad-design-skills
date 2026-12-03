@@ -1,13 +1,50 @@
-# PCB linter
+# PCB linter and check command
 
 DRC answers whether a board can be built. The [PCB linter](../scripts/pcb_lint.py)
 reports layout patterns that make a board hard to route, read, assemble or
 debug, the way a code linter reports style problems that a compiler accepts.
-Run it after each placement or routing change, and with `--strict` before
-calling a stage complete. Its placement findings and the ratsnest numbers are
-the measured part of the [placement review](placement.md#placement-review).
+Its placement findings and the ratsnest numbers are the measured part of the
+[placement review](placement.md#placement-review). The
+[check command](../scripts/pcb_check.py) runs the linter, and DRC beside it,
+as the feedback loop during layout.
 
-## Running it
+## The check command
+
+| Check | When | Runs | Typical time |
+| --- | --- | --- | --- |
+| Quick check | After each placement or routing change | The linter with its [stored set](#the-stored-set) | About 1 s at placement, 1 to 3 s when routed |
+| Full check | At the end of a stage and at milestones | The linter, and `kicad-cli pcb drc` with schematic parity beside it | DRC's time: 3 to 12 s on boards of 90 to 550 parts |
+
+```
+"C:/Program Files/KiCad/10.0/bin/python.exe" -I kicad-pcb/scripts/pcb_check.py board.kicad_pcb --stage placement
+"C:/Program Files/KiCad/10.0/bin/python.exe" -I kicad-pcb/scripts/pcb_check.py board.kicad_pcb --stage placement --strict --full
+```
+
+The quick check is the linter: same options, same report, same exit codes.
+During a stage, fix what it reports as new. `--full` adds:
+
+- **DRC**, read-only, with zones refilled in memory except at the placement
+  stage. What fails depends on the [stage](#stages): schematic parity always;
+  at placement, courtyard overlaps and errors that involve the board edge; at
+  routing and release, every error and every unconnected item. Other results
+  are counted. The digest always lists the checks the project set to ignore
+  and its exclusions, and counts exclusions without a reason.
+- **The canary check.** If the project has a custom rule file, the check
+  copies the board, project and rule file to a temporary folder, appends a
+  rule that always fires and runs DRC on the copy. If the rule does not fire,
+  KiCad ignored the whole file and the check fails. The result is cached for
+  the rule file's content, so the canary runs again only after the file or
+  KiCad changes.
+
+The full check exits with 0 when the linter, DRC and the custom rules all
+pass, 1 when any of them fails, and 2 on an error such as a missing
+`kicad-cli`. It finds `kicad-cli` through `KICAD_CLI`, next to the Python
+running it, or on the `PATH`. It never writes the board, project or rule
+file; `kicad-cli` does update the project's `.kicad_prl` file of local view
+settings. Without an annotated schematic, `kicad-cli` skips the parity test;
+the digest then says that parity was not checked.
+
+## Running the linter
 
 The linter needs KiCad's `pcbnew` module, so run it with the Python bundled
 with KiCad. On Windows:

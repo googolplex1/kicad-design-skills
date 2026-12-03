@@ -15,7 +15,7 @@ commands.
 | `kicad-sch-cleanup-loop` skill | A requested later schematic refinement pass | Same external project; normal creation still includes visual review |
 | `kicad` analysis skill | Applicable design review | Separate integration; record the installed implementation/version before claiming review coverage |
 | Python | The bundled `check_pinmap.py` helper | Standard library only; the helper was exercised with Python 3.13 |
-| KiCad's bundled Python | The PCB linter `pcb_lint.py` | Needs the `pcbnew` module shipped with KiCad; exercised with KiCad 10.0.7 (Python 3.11.5). Its unit tests run on any Python 3.11 or later |
+| KiCad's bundled Python | The PCB linter `pcb_lint.py` and the check command `pcb_check.py` | Needs the `pcbnew` module of KiCad 10 or later; exercised with KiCad 10.0.7 (Python 3.11.5). The full check also runs that installation's `kicad-cli`. Their unit tests run on any Python 3.11 or later |
 | Image/PDF viewing capability | Inspection of native renders, and optional supplied examples | The agent environment must be able to inspect the exported views |
 
 The external tool project's dependencies include its selected `kiutils` fork.
@@ -42,8 +42,8 @@ self-contained installer for reproducing the development environment.
 
 ## Observed tool behavior
 
-These were seen in one environment on 2026-12-02: Windows, KiCad 10.0.7 and the
-`mash/kicad-skills` revision named above. They are recorded so that they can be
+These were seen in one environment on 2026-12-02 and 2026-12-03: Windows,
+KiCad 10.0.7 and the `mash/kicad-skills` revision named above. They are recorded so that they can be
 rechecked. They are not rules for the skills, and another version or host may
 behave differently.
 
@@ -59,6 +59,11 @@ behave differently.
 | Mounting holes and logos placed in the PCB editor keep the reference `REF**`. `GetBoardPolygonOutlines` returned False for a board whose outline did not close, while still returning a polygon. | The linter keeps `REF**` footprints and skips the edge rule when the outline does not close. |
 | Teardrops are stored as zones of the track's net; one board had 417 teardrop zones and 14 copper pours. Boards saved by KiCad 7, 8 and 9 loaded in KiCad 10's `pcbnew`. | The linter excludes teardrop zones with `IsTeardropArea()`. |
 | With one `creepage` constraint in the rule file, DRC of a 4-layer board with 318 footprints took about 190 s instead of 3 s, although no net matched the rule's condition. | Keep creepage rules out of boards without hazardous nets. |
+| The `pcbnew` modules of KiCad 8.0 and 9.0 lack functions the linter calls, such as `PAD.GetLocalZoneConnection`. | The linter stops with exit code 2 unless `pcbnew` is KiCad 10 or later. |
+| `kicad-cli pcb drc` created or updated the project's `.kicad_prl` file next to the board. The board, project and rule files kept their timestamps. | The check command is read-only for design files, not for the project folder. |
+| Without an annotated schematic, `kicad-cli pcb drc --schematic-parity` printed "Failed to fetch schematic netlist for parity tests", reported no parity issues and exited with 0. | The full check reads the console output and reports parity as not checked. |
+| With `--severity-all`, the JSON report included excluded violations, marked `"excluded": true` with their `"comment"`. | The full check lists exclusions apart from failing violations. |
+| A canary rule with an `assertion` constraint on footprints fired on a board without tracks or vias. A canary on via diameter needs a via. | The automated canary uses the assertion. |
 ## Platform boundaries
 
 Use the host's supported shell and discover tools rather than hardcoding an

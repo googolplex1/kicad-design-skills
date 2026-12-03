@@ -1,18 +1,21 @@
 """Behaviour of the PCB linter's rules, configuration and command line."""
 from collections.abc import Sequence
 import contextlib
+import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 scripts = Path(__file__).resolve().parents[1] / "kicad-pcb/scripts"
 sys.path.insert(0, str(scripts))
 
-from pcblint import assembly, cli, kicad_backend, placement, report, routing, state
+from pcblint import assembly, check, cli, drc, kicad_backend, placement, report, routing, state
 from pcblint import rules as registry
 from pcblint.geometry import distance
 from pcblint.model import Board, Config, Finding, Footprint, Ignore, Pad, Text, Track, Via
@@ -609,6 +612,102 @@ class ConfigAndCliTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(cli.main(["x.kicad_pcb"], loader=no_pcbnew), 2)
         self.assertIn("bundled Python", err.getvalue())
+
+
+def violation(kind: str, severity: str = "error", *items: str, excluded: bool = False,
+              comment: str = "") -> dict[str, object]:
+    """Return one violation as ``kicad-cli pcb drc --format json`` writes it."""
+    entry: dict[str, object] = {
+        "type": kind, "severity": severity, "description": f"{kind} found",
+        "items": [{"description": item, "pos": {"x": 1.0, "y": 2.0}, "uuid": "0"} for item in items or ("Pad 1",)],
+    }
+    if excluded:
+        entry |= {"excluded": True, "comment": comment}
+    return entry
+
+
+class DrcDigestTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.report = {
+            "violations": [
+                violation("courtyards_overlap"), violation("clearance", "error", "Track [A] on F.Cu"),
+                violation("clearance", "error", "Segment on Edge.Cuts", "Footprint U1"),
+                violation("lib_footprint_issues", "warning"),
+                violation("clearance", "error", excluded=True), violation("hole_clearance", "error", excluded=True,
+                                                                          comment="checked with the fab"),
+            ],
+            "unconnected_items": [violation("unconnected_items")],
+            "schematic_parity": [],
+            "ignored_checks": [{"key": "missing_courtyard", "description": "Footprint has no courtyard"}],
+        }
+
+    def test_placement_fails_only_on_courtyards_and_the_board_edge(self) -> None:
+        result = drc.digest(self.report, "Found 4 violations", "placement", 1.0)
+        self.assertEqual(sorted(v.type for v in result.failing), ["clearance", "courtyards_overlap"])
+        self.assertTrue(all("Edge.Cuts" in " ".join(v.items) for v in result.failing if v.type == "clearance"))
+        text = "\n".join(drc.format_text(result))
+        self.assertIn("1 unconnected (expected before routing)", text)
+        self.assertIn("Counted, not failing: clearance 1 error, lib_footprint_issues 1 warning", text)
+        self.assertIn("Ignored checks: missing_courtyard", text)
+        self.assertIn("Exclusions: clearance 1 error, hole_clearance 1 error; 1 without a reason", text)
+
+    def test_routing_fails_on_every_error_and_unconnected_item(self) -> None:
+        result = drc.digest(self.report, "", "routing", 1.0)
+        self.assertEqual(len(result.failing), 4)
+        self.assertFalse(result.passed)
+        clean = drc.digest({"violations": [violation("lib_footprint_issues", "warning")]}, "", "routing", 1.0)
+        self.assertTrue(clean.passed)
+
+    def test_parity_fails_at_every_stage_and_a_skipped_parity_test_is_reported(self) -> None:
+        self.report["schematic_parity"] = [violation("missing_footprint", "error", "Symbol R9")]
+        self.report["violations"] = []
+        result = drc.digest(self.report, "", "placement", 1.0)
+        self.assertEqual([v.type for v in result.failing], ["missing_footprint"])
+        skipped = drc.digest({"violations": []}, "Failed to fetch schematic netlist for parity tests.", "routing", 1.0)
+        self.assertFalse(skipped.parity_checked)
+        self.assertIn("parity not checked", drc.format_text(skipped)[0])
+        self.assertIsNone(drc.to_json(skipped)["parity"])
+
+    def test_canary_needs_no_drc_without_a_rule_file_or_with_a_known_one(self) -> None:
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(
+                os.environ, {"LOCALAPPDATA": folder, "XDG_CACHE_HOME": folder}):
+            board = Path(folder) / "b.kicad_pcb"
+            board.write_text("", encoding="utf-8")
+            fake_cli = Path(sys.executable)
+            self.assertEqual(drc.CanaryCheck(fake_cli, board).result().status, "none")
+            board.with_suffix(".kicad_dru").write_bytes(b"(version 1)\n")
+            installed = f"{fake_cli.resolve()}|{fake_cli.stat().st_mtime_ns}|".encode()
+            key = hashlib.sha256(installed + b"(version 1)\n").hexdigest()
+            state.cache_dir().mkdir(parents=True)
+            (state.cache_dir() / "canary.json").write_text(
+                json.dumps({key: {"status": "loaded", "checked": "2026-12-03"}}), encoding="utf-8")
+            check = drc.CanaryCheck(fake_cli, board)
+            self.assertIsNone(check.job)
+            self.assertEqual(check.result().text(), "Custom rules: loaded; the canary rule fired for this rule "
+                             "file on 2026-12-03")
+
+
+class CheckTests(unittest.TestCase):
+    def test_full_check_fails_on_any_part_and_names_it(self) -> None:
+        metrics = placement.placement_metrics(Board(()), Config())
+        outcome = report.Outcome(registry.LintResult((), frozenset()), metrics, 1.0)
+        clean = drc.digest({"violations": []}, "", "routing", 2.0)
+        failing = drc.digest({"violations": [violation("clearance")]}, "", "routing", 2.0)
+        loaded, broken = drc.RulesStatus(Path("b.kicad_dru"), "loaded"), drc.RulesStatus(Path("b.kicad_dru"), "not loaded")
+        self.assertEqual(check.FullResult(outcome, clean, loaded, 2.0).exit_code(), 0)
+        result = check.FullResult(outcome, failing, broken, 2.0)
+        self.assertEqual(result.problems(), ["DRC 1 failing", "custom rules not loaded"])
+        self.assertIn("Full check (routing): failed: DRC 1 failing; custom rules not loaded",
+                      check.format_text(result, None, False))
+
+    def test_quick_check_is_the_linter(self) -> None:
+        board = Board((part("C1", 0, 0), part("C2", 0.15, 3), part("H1", 9, 9, ("",), footprint="MountingHole")))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = check.main(["b.kicad_pcb", "--no-state"], loader=lambda path, refill: board)
+        self.assertEqual(code, 1)
+        self.assertIn("PL002", out.getvalue())
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(check.main(["missing.kicad_pcb", "--full"], loader=lambda path, refill: board), 2)
 
 
 if __name__ == "__main__":

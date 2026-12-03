@@ -43,16 +43,22 @@ was checked with KiCad 10.0.7 on a 4-layer board.
   `isBuriedVia`. Check the manual of the installed version before using them.
 
 **A syntax error disables the whole file without a message.** `kicad-cli`
-then runs DRC without any custom rule and still exits with 0. After every
-change to the rule file, run the canary check:
+then runs DRC without any custom rule and still exits with 0. The
+[full check](pcb-lint.md#the-check-command) proves on every run that the file
+loads, with a canary rule on a temporary copy of the project, and repeats the
+proof only when the file changes. Without the check command, run the canary
+check by hand after every change to the rule file:
 
 1. Append a rule that always fires, for example:
 
    ```
    (rule "canary"
-     (condition "A.Type == 'Via'")
-     (constraint via_diameter (min 100mm)))
+     (condition "A.Type == 'Footprint'")
+     (constraint assertion "A.Type == 'Via'"))
    ```
+
+   It fires once for each footprint, so it also works on a board without
+   vias or tracks.
 
 2. Run DRC and confirm that the report contains `rule 'canary'`. If it does
    not, the file did not load. Find the error with Board Setup > Custom Rules >
@@ -67,6 +73,10 @@ Give each rule a name that says what it protects.
 take about 190 s instead of 3 s, even though no net matched its condition.
 
 ## Running DRC
+
+The [full check](pcb-lint.md#the-check-command) runs DRC as below, beside the
+PCB linter, and decides which results fail at the current stage. To run DRC
+alone:
 
 ```
 kicad-cli pcb drc --refill-zones --schematic-parity --severity-all \

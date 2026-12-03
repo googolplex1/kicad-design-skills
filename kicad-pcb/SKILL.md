@@ -20,9 +20,13 @@ criteria. Preserve existing design decisions outside the requested change.
 
 ## Use the existing tools
 
-- `kicad-tool` owns structured schematic/PCB queries, edits, renders, netlists
-  and checks. Read its current instructions before file operations; do not
+- `kicad-tool` owns structured schematic/PCB queries, edits, renders and
+  netlists. Read its current instructions before file operations; do not
   inspect or rewrite `.kicad_sch` / `.kicad_pcb` as raw text.
+- The bundled [check command](references/pcb-lint.md#the-check-command),
+  `scripts/pcb_check.py`, owns the checks during layout: the PCB linter, and
+  with `--full` KiCad's DRC through `kicad-cli`, read-only. It never edits the
+  board.
 - `kicad-workflow` owns editing sequence, dry runs and validation baselines.
   Read it when modifying design files. Resolve approval requirements against
   the user's existing authorization and higher-priority instructions rather
@@ -52,8 +56,8 @@ paths. Check concrete compatibility consistently across KiCad versions.
   geometry and before fabrication or assembly outputs.
 - [KiCad rules](references/kicad-rules.md) when setting up a board or changing
   its rules. Start custom rules from the [starter file](assets/starter.kicad_dru).
-- [PCB linter](references/pcb-lint.md) after placement, after routing changes
-  and before a release. It measures what DRC does not check.
+- [PCB linter and check command](references/pcb-lint.md) before the first
+  placement or routing change. The linter measures what DRC does not check.
 - [JLCPCB](references/jlcpcb.md) only when the project orders from JLCPCB.
 
 ## 1. Reuse the project brief
@@ -117,11 +121,15 @@ interfaces. Reconsider placement when it creates avoidable routing detours.
 
 Correct functional groups are not enough. Inside each group, place the anchor
 part first, then its pin-owned parts, then signal chains along one flow axis,
-and give parts of one type a common rotation and alignment. Run the measured
+and give parts of one type a common rotation and alignment. Run the quick
+check with `--stage placement` after each placement change and fix what it
+reports as new. Run the measured
 [placement review](references/placement.md#placement-review) before routing,
 using the [PCB linter](references/pcb-lint.md) for its measurements, and record
-its values. A group whose parts look scattered is a placement defect,
-not a style preference.
+its values. Routing starts only after the strict full check passes:
+`pcb_check.py --stage placement --strict --full`, with each warning fixed or
+given a recorded reason. A group whose parts look scattered is a placement
+defect, not a style preference.
 
 Preserve bypass ownership and critical placement intent from the schematic:
 capacitors drawn in a separate bank still serve specific ICs and supply pins.
@@ -174,6 +182,9 @@ the pattern across the board.
 - Treat a screenshot as an example of a defect class when the user requests
   board-wide cleanup. Review the entire requested board for similar patterns,
   rather than repairing only the highlighted trace. Keep a local request local.
+- Run the quick check after each routing change and fix what it reports as
+  new before moving on. A finding that the user agrees to keep gets a
+  recorded reason, not `--accept`; see [the stored set](references/pcb-lint.md#the-stored-set).
 - Measure route lengths along the routed path. Name the net and endpoints,
   identify the branch for branched nets, and state layer/via coverage. A total
   net copper length or pad-to-pad distance is not a path measurement. Mark an
@@ -187,13 +198,15 @@ schematic, not hidden inside a cosmetic edit.
 
 ## 5. Validate and deliver the requested stage
 
-Refill zones and validate the saved board using the supported workflow. Inspect
-the current DRC and parity reports, including unconnected items and exclusions;
-a successful process exit is not sufficient. A custom rule file with a syntax
-error is ignored without a message; confirm it loaded with the canary check in
-[KiCad rules](references/kicad-rules.md). Review both the whole board and
-relevant detail on the affected layers, not just a 3D beauty view. Correct
-defects within scope and give concrete dispositions for remaining findings.
+Validate the saved board with the strict full check of the claimed stage, for
+a release `pcb_check.py --stage release --full`. It refills zones in memory,
+runs DRC with schematic parity beside the linter, proves with a canary rule
+that the custom rule file loaded, and fails on every warning without a
+recorded reason. Read its report, including unconnected items, ignored checks,
+exclusions and a skipped parity test; a passing exit code is not sufficient.
+Review both the whole board and relevant detail on the affected layers, not
+just a 3D beauty view. Correct defects within scope and give concrete
+dispositions for remaining findings.
 
 When fabrication/assembly outputs are requested, regenerate affected outputs
 after relevant CAD edits and review the generated package using the
