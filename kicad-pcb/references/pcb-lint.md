@@ -151,7 +151,7 @@ A lasting acceptance needs a recorded reason.
 | PW001 | electrical | A wide supply track that changes layer through a single via (info by default) | Use at least two vias, more where the current needs them |
 | MF001 | manufacturing | A small passive whose pads are connected unequally: one in a solid pour, or tracks of very different widths | Use a thermal relief, or matching track widths at the pads |
 | MF002 | manufacturing | An Edge.Cuts outline that is not closed, with a gap or a loose line | Close the outline; draw a slot as a closed shape of the slot's width |
-| MK001 | readability | A hidden reference designator (info by default) | Show it, or record the project's marking decision as an ignore |
+| MK001 | readability | A hidden reference designator, except on mounting holes, net ties and shield cans | Show it, or record the project's marking decision as an ignore |
 | MK002 | readability | A shown designator on the other side from its part, or far from it or clearly nearer another part although there is room beside it (info by default) | Move it beside its part |
 | TP001 | manufacturing | A signal test point with no ground test point or ground connector pin within reach | Add a ground probe point nearby |
 | TP002 | manufacturing | A test pad smaller than a probe tip needs | Use a pad of about 1 mm |
@@ -256,19 +256,21 @@ fixing or a recorded reason), style (right, but only appearance or house
 style), not real (the rule misread the board, or the layout is fine), or
 unsure. A rule stays a warning when at least 12 in 15 (80 %) of its labelled
 warning findings are real or style; unsure findings count as unlabelled.
+Rules changed after labelling are judged on the labelled findings they
+still produce; the last column counts those they dropped.
 
-| Rule | Real | Style | Not real | Unsure | Real or style | Info findings real or style | Default |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| MF001 | 8 | 6 | 0 | 1 | 14 of 14 | none sampled | warning |
-| MK001 | 1 | 5 | 9 | 0 | 6 of 15 | none sampled | info |
-| MK002 | 1 | 9 | 5 | 0 | 10 of 15 | none sampled | info |
-| PL001 | 6 | 4 | 0 | 0 | 10 of 10 | 0 of 5 | warning |
-| PL002 | 0 | 11 | 4 | 0 | 11 of 15 | none sampled | info |
-| PL003 | 0 | 6 | 9 | 0 | 6 of 15 | none sampled | info |
-| PL006 | 3 | 4 | 0 | 8 | 7 of 7 | none sampled | warning |
-| PW001 | 3 | 6 | 6 | 0 | 9 of 15 | none sampled | info |
-| RT003 | 0 | 5 | 0 | 0 | 5 of 5 | 0 of 10 | warning |
-| RT005 | 5 | 7 | 3 | 0 | 12 of 15 | none sampled | warning |
+| Rule | Real | Style | Not real | Unsure | Real or style | Default | Dropped since labelling: real or style |
+| --- | ---: | ---: | ---: | ---: | ---: | --- | ---: |
+| MF001 | 8 | 6 | 0 | 1 | 14 of 14 | warning | none |
+| MK001 | 1 | 5 | 0 | 0 | 6 of 6 | warning | 0 of 9 |
+| MK002 | 1 | 6 | 4 | 0 | 7 of 11 | info | 3 of 4 |
+| PL001 | 6 | 4 | 0 | 0 | 10 of 10 | warning | 0 of 5 |
+| PL002 | 0 | 11 | 4 | 0 | 11 of 15 | info | none |
+| PL003 | 0 | 6 | 9 | 0 | 6 of 15 | info | none |
+| PL006 | 3 | 4 | 0 | 8 | 7 of 7 | warning | none |
+| PW001 | 3 | 6 | 6 | 0 | 9 of 15 | info | none |
+| RT003 | 0 | 5 | 0 | 0 | 5 of 5 | warning | 0 of 10 |
+| RT005 | 5 | 7 | 3 | 0 | 12 of 15 | warning | none |
 
 How far to trust it:
 
@@ -282,8 +284,14 @@ How far to trust it:
 - The corpus boards are mostly finished, deliberate layouts. On them, a
   finding is more often a conscious choice than on a board in progress, so
   the table likely understates precision on new layouts.
-- PL006 rests on 7 decided findings: the views did not show the IC on the
-  other side.
+- PL006 rests on 7 decided findings: the views then did not show the IC on
+  the other side. The labelling tool now draws that side too.
+- MK001 was info until its nine "not real" findings, all on mounting
+  holes, a net tie and shield cans, were exempted. It rests on the six
+  findings left. On agent layouts, whole boards of hidden designators
+  occur, which an info count hides too easily.
+- MK002 dropped four findings beside shield cans, whose walls take up the
+  room beside a part; three of them were style.
 - The info variants of PL001 (a capacitor far from every pin) and RT003
   (offsets of micrometres, mergeable pieces) were never worth a look in the
   sample. Both have since been removed.

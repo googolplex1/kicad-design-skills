@@ -886,7 +886,7 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertEqual(data["custom_rules"]["status"], "loaded")
         self.assertEqual(data["drc"]["unconnected"], 1)
         self.assertEqual([v["type"] for v in data["drc"]["failing"]], ["unconnected_items"])
-        self.assertEqual(data["problems"], ["linter 3 warnings", "DRC 1 failing"])
+        self.assertEqual(data["problems"], ["linter 4 warnings", "DRC 1 failing"])
 
 
 if __name__ == "__main__":
