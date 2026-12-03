@@ -25,7 +25,8 @@ During a stage, fix what it reports as new. `--full` adds:
 
 - **DRC**, read-only, with zones refilled in memory except at the placement
   stage. What fails depends on the [stage](#stages): schematic parity always;
-  at placement, courtyard overlaps and errors that involve the board edge; at
+  at placement, courtyard overlaps, a missing or malformed outline and errors
+  that involve the board edge; at
   routing and release, every error and every unconnected item. Other results
   are counted. The digest always lists the checks the project set to ignore
   and its exclusions, and counts exclusions without a reason.

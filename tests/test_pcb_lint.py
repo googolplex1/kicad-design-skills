@@ -696,7 +696,7 @@ class DrcDigestTests(unittest.TestCase):
             "violations": [
                 violation("courtyards_overlap"), violation("clearance", "error", "Track [A] on F.Cu"),
                 violation("clearance", "error", "Segment on Edge.Cuts", "Footprint U1"),
-                violation("lib_footprint_issues", "warning"),
+                violation("lib_footprint_issues", "warning"), violation("invalid_outline", "error", "Footprint U1"),
                 violation("clearance", "error", excluded=True), violation("hole_clearance", "error", excluded=True,
                                                                           comment="checked with the fab"),
             ],
@@ -705,9 +705,9 @@ class DrcDigestTests(unittest.TestCase):
             "ignored_checks": [{"key": "missing_courtyard", "description": "Footprint has no courtyard"}],
         }
 
-    def test_placement_fails_only_on_courtyards_and_the_board_edge(self) -> None:
+    def test_placement_fails_only_on_courtyards_and_the_board_outline_and_edge(self) -> None:
         result = drc.digest(self.report, "Found 4 violations", "placement", 1.0)
-        self.assertEqual(sorted(v.type for v in result.failing), ["clearance", "courtyards_overlap"])
+        self.assertEqual(sorted(v.type for v in result.failing), ["clearance", "courtyards_overlap", "invalid_outline"])
         self.assertTrue(all("Edge.Cuts" in " ".join(v.items) for v in result.failing if v.type == "clearance"))
         text = "\n".join(drc.format_text(result))
         self.assertIn("1 unconnected (expected before routing)", text)
@@ -717,7 +717,7 @@ class DrcDigestTests(unittest.TestCase):
 
     def test_routing_fails_on_every_error_and_unconnected_item(self) -> None:
         result = drc.digest(self.report, "", "routing", 1.0)
-        self.assertEqual(len(result.failing), 4)
+        self.assertEqual(len(result.failing), 5)
         self.assertFalse(result.passed)
         clean = drc.digest({"violations": [violation("lib_footprint_issues", "warning")]}, "", "routing", 1.0)
         self.assertTrue(clean.passed)

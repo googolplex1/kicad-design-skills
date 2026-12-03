@@ -3,8 +3,9 @@
 The full check runs DRC beside the linter. The digest decides which DRC
 results fail at a stage: schematic parity always fails; at the routing and
 release stages every error and every unconnected item fails; at the
-placement stage only courtyard overlaps and errors that involve the board
-edge fail, as nothing is routed yet. Everything else is counted.
+placement stage only courtyard overlaps, a missing or malformed outline
+and errors that involve the board edge fail, as nothing is routed yet.
+Everything else is counted.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from typing import Any
 
 from .state import cache_dir
 
-PLACEMENT_TYPES = frozenset({"courtyards_overlap"})
+PLACEMENT_TYPES = frozenset({"courtyards_overlap", "invalid_outline"})
 PARITY_SKIPPED = "Failed to fetch schematic netlist"
 CANARY_NAME = "pcblint canary"
 CANARY_RULE = f"""
