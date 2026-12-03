@@ -142,7 +142,7 @@ A lasting acceptance needs a recorded reason.
 | PL006 | electrical | A decoupling capacitor on the other side of the board from its IC | Move it to the IC's side, or record why it cannot go there |
 | RT001 | readability | A width change inside a run, other than a short neck-down into a pad, via or branch | Use one width for the run, or record the reason for the transition |
 | RT002 | readability | A two-pad connection routed much longer than the direct distance | Reroute, or move the parts |
-| RT003 | readability | S-shaped jogs, hairpins, acute corners; as info, collinear pieces and offsets narrower than half the track | Straighten or merge the pieces |
+| RT003 | readability | S-shaped jogs and hairpins at least half a track width long, and acute corners | Straighten the piece |
 | RT004 | electrical | A fast track that runs along a gap in its reference copper, crosses a gap the return current must detour around, or changes reference net | Reroute over unbroken reference copper |
 | RT005 | electrical | A fast via that changes the reference layer with no ground via within reach; over a power plane, a capacitor to ground also passes | Add a ground via next to the signal via |
 | RT006 | readability | A right-angle corner on a signal net (info) | Use two 45° bends when you next touch the route; do not reroute for it alone |
@@ -281,7 +281,7 @@ How far to trust it:
   other side.
 - The info variants of PL001 (a capacitor far from every pin) and RT003
   (offsets of micrometres, mergeable pieces) were never worth a look in the
-  sample. PL001's has since been removed; RT003's is a candidate for removal.
+  sample. Both have since been removed.
 
 Rerun the sample and the labels after changing a rule; see
 [tools/label_findings.py](../../tools/label_findings.py).

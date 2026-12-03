@@ -211,12 +211,15 @@ class RoutingTests(unittest.TestCase):
                            track("N", 5.1, 6, 9.5, 0))
         self.assertFalse(any("jog" in f.message for f in routing.check_routing_geometry(board, self.config)))
 
-    def test_collinear_pieces_are_info_and_jogs_are_warnings(self) -> None:
+    def test_jogs_are_warnings_but_collinear_pieces_and_invisible_offsets_pass(self) -> None:
         straight = self.board(track("N", 0.5, 0, 5, 0), track("N", 5, 0, 9.5, 0))
         jog = self.board(track("N", 0.5, 0, 5, 0), track("N", 5, 0, 5, 0.1), track("N", 5, 0.1, 9.5, 0.1))
-        info = routing.check_routing_geometry(straight, self.config)
-        self.assertEqual([(f.rule, f.severity) for f in info], [("RT003", "info")])
-        self.assertTrue(any("jog" in f.message for f in routing.check_routing_geometry(jog, self.config)))
+        offset = self.board(track("N", 0.5, 0, 5, 0), track("N", 5, 0, 5, 0.05), track("N", 5, 0.05, 9.5, 0.05))
+        self.assertEqual(routing.check_routing_geometry(straight, self.config), [])
+        self.assertEqual(routing.check_routing_geometry(offset, self.config), [])
+        found = [f for f in routing.check_routing_geometry(jog, self.config) if f.rule == "RT003"]
+        self.assertEqual([f.severity for f in found], ["warning"])
+        self.assertIn("jog", found[0].message)
 
     def test_acute_and_right_angle_corners(self) -> None:
         acute = self.board(track("N", 0.5, 0, 5, 3), track("N", 5, 3, 4, 0))
