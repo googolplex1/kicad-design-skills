@@ -60,8 +60,9 @@ class BoardRun:
     """One board's result: its findings, or the error that stopped it.
 
     ``empty`` boards have no footprints. For tools that draw the findings,
-    ``bottom`` lists the references of parts on the bottom side and
-    ``outline`` holds the board outline's box (x0, y0, x1, y1) in mm, or
+    ``bottom`` lists the references of parts on the bottom side, ``places``
+    maps the references that findings name to their positions (x, y) in mm,
+    and ``outline`` holds the board outline's box (x0, y0, x1, y1) in mm, or
     None without an outline.
     """
 
@@ -73,6 +74,7 @@ class BoardRun:
     error: str | None = None
     empty: bool = False
     bottom: list[str] = field(default_factory=list)
+    places: dict[str, list[float]] = field(default_factory=dict)
     outline: list[float] | None = None
 
 
@@ -108,9 +110,11 @@ def run_board(path: Path, stage: str) -> BoardRun:
     findings = [asdict(f) for f in result.findings]
     xs = [x for polygon in board.outline for x, _ in polygon]
     ys = [y for polygon in board.outline for _, y in polygon]
+    named = {subject for f in result.findings for subject in f.subjects}
     return BoardRun(time.perf_counter() - start, loaded, board.unrouted,
                     dict(sorted(Counter(f["rule"] for f in findings).items())), findings,
                     bottom=sorted(fp.ref for fp in board.footprints if fp.side == "B"),
+                    places={fp.ref: [round(fp.x, 4), round(fp.y, 4)] for fp in board.footprints if fp.ref in named},
                     outline=[min(xs), min(ys), max(xs), max(ys)] if xs else None)
 
 

@@ -14,7 +14,12 @@ that labels stay attached to their findings. For each finding it draws:
   finding's side, when the render can be matched to the board outline;
 - ``assembly``: the copper, fab, courtyard and silkscreen layers of that side;
 - ``copper``: the copper layers the finding names, others dimmed;
-- ``context``: the assembly layers over an area three times as wide.
+- ``context``: the assembly layers over an area three times as wide;
+- ``render-other`` and ``assembly-other``: the render and assembly layers of
+  the other side, for rules whose findings span both sides (PL006: a
+  capacitor on one side decoupling an IC on the other). They are centred
+  between the finding and the part it names on that side, wide enough to
+  show both, with a ring drawn at the finding.
 
 Every view is centred on the finding. The views, a contact sheet per rule
 and view for pre-labelling, and the page ``index.html`` go to
@@ -69,6 +74,8 @@ PT_PER_MM = 72 / 25.4
 BACKGROUND = "#001023"
 LABELS = ("real", "style", "not real", "unsure")
 VIEWS = ("render", "assembly", "copper", "context")
+OTHER_SIDE_VIEWS = ("render-other", "assembly-other")
+OTHER_SIDE_RULES = frozenset({"PL006"})
 COPPER = re.compile(r"\b(?:F|B|In\d+)\.Cu\b")
 WINDOWS_CLI = Path("C:/Program Files/KiCad/10.0/bin/kicad-cli.exe")
 
@@ -185,6 +192,38 @@ def draw_sample(snapshot: dict[str, Any]) -> list[Item]:
 Stack = list[tuple[str, str, float]]
 
 
+def views_for(item: Item) -> tuple[str, ...]:
+    """Return the views drawn for a finding: the other side's too when its rule spans both sides."""
+    return VIEWS + OTHER_SIDE_VIEWS if item.rule in OTHER_SIDE_RULES else VIEWS
+
+
+def view_side(item: Item, view: str) -> str:
+    """Return the board side a view shows: the finding's, or the other one for an ``-other`` view."""
+    if view.endswith("-other"):
+        return "B" if item.side == "F" else "F"
+    return item.side
+
+
+def view_frame(item: Item, view: str, entry: dict[str, Any]) -> tuple[float, float, float]:
+    """Return a view's centre and width in mm.
+
+    An ``-other`` view is centred between the finding and the first part it
+    names on the other side, such as PL006's IC, and is wide enough to show
+    both. Without that part's position it is centred on the finding.
+    """
+    size = item.near_mm * (CONTEXT_FACTOR if view == "context" else 1.0)
+    if not view.endswith("-other"):
+        return item.x, item.y, size
+    places: dict[str, list[float]] = entry.get("places", {})
+    bottom = set(entry.get("bottom", []))
+    side = view_side(item, view)
+    for ref in item.subjects:
+        if ref in places and ("B" if ref in bottom else "F") == side:
+            x, y = places[ref]
+            return (item.x + x) / 2, (item.y + y) / 2, max(size, math.dist((item.x, item.y), (x, y)) + 8)
+    return item.x, item.y, size
+
+
 def copper_stack(item: Item) -> Stack:
     """Return the copper view's drawings, bottom first, as (source, layer, opacity).
 
@@ -203,9 +242,8 @@ def copper_stack(item: Item) -> Stack:
     return [*stack, ("full", "Edge.Cuts", 1.0)]
 
 
-def assembly_stack(item: Item) -> Stack:
-    """Return the assembly view's drawings, bottom first, as (source, layer, opacity)."""
-    side = item.side
+def assembly_stack(side: str) -> Stack:
+    """Return the assembly view's drawings of one side, bottom first, as (source, layer, opacity)."""
     layers = [(f"{side}.Cu", 0.55), (f"{side}.Fab", 1.0), (f"{side}.Courtyard", 1.0), (f"{side}.Silkscreen", 1.0),
               ("Edge.Cuts", 1.0)]
     return [("full", layer, opacity) for layer, opacity in layers]
@@ -307,10 +345,22 @@ def compose(bodies: Iterable[tuple[str, float]], box: tuple[float, float, float,
     return fitz.open(stream="".join(parts).encode("utf-8"), filetype="svg")
 
 
-def save_crop(page: Any, clip: Any, out: Path) -> None:
-    """Rasterise a clip of a page to a square PNG of ``PIXELS`` pixels."""
+def save_crop(page: Any, clip: Any, out: Path, ring: tuple[float, float] | None = None) -> None:
+    """Rasterise a clip of a page to a square PNG of ``PIXELS`` pixels.
+
+    ``ring`` draws a ring at a point of the page, for views not centred on
+    the finding.
+    """
     zoom = PIXELS / clip.width
-    page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), clip=clip).save(str(out))
+    pixmap = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), clip=clip)
+    if ring is None:
+        pixmap.save(str(out))
+        return
+    canvas = fitz.open().new_page(width=pixmap.width, height=pixmap.height)
+    canvas.insert_image(canvas.rect, pixmap=pixmap)
+    centre = fitz.Point((ring[0] - clip.x0) * zoom, (ring[1] - clip.y0) * zoom)
+    canvas.draw_circle(centre, 13, color=(0, 1, 1), width=2)
+    canvas.get_pixmap().save(str(out))
 
 
 def draw_board(cli: Path, corpus: Path, labels: Path, board: str, entry: dict[str, Any], items: list[Item]) -> None:
@@ -320,16 +370,19 @@ def draw_board(cli: Path, corpus: Path, labels: Path, board: str, entry: dict[st
     crops = labels / "crops"
     work.mkdir(parents=True, exist_ok=True)
     crops.mkdir(parents=True, exist_ok=True)
-    wanted = [(item, view) for item in items for view in VIEWS if not (crops / f"{item.id}-{view}.png").is_file()]
+    wanted = [(item, view) for item in items for view in views_for(item)
+              if not (crops / f"{item.id}-{view}.png").is_file()]
     for item in items:
-        item.views = {view: f"crops/{item.id}-{view}.png" for view in VIEWS
+        item.views = {view: f"crops/{item.id}-{view}.png" for view in views_for(item)
                       if (crops / f"{item.id}-{view}.png").is_file()}
     if not wanted:
         return
     path = corpus / board
     stem = path.stem
     folders = {"full": work, "bare": work / "bare"}
-    used = {(source, layer) for item in items for source, layer, _ in copper_stack(item) + assembly_stack(item)}
+    sides = {view_side(item, view) for item, view in wanted}
+    used = {(source, layer) for item in items for source, layer, _ in copper_stack(item)}
+    used |= {(source, layer) for side in sides for source, layer, _ in assembly_stack(side)}
     for source, folder in folders.items():
         layers = sorted(layer for src, layer in used if src == source)
         if not layers or all((folder / f"{stem}-{layer.replace('.', '_')}.svg").is_file() for layer in layers):
@@ -343,9 +396,9 @@ def draw_board(cli: Path, corpus: Path, labels: Path, board: str, entry: dict[st
              "--layers", ",".join(layers), "-o", folder, board_file])
     bodies = {(source, layer): layer_body(folders[source] / f"{stem}-{layer.replace('.', '_')}.svg")
               for source, layer in used}
-    reach = max(item.near_mm for item in items) * CONTEXT_FACTOR / 2 + 1
-    box = (min(i.x for i in items) - reach, min(i.y for i in items) - reach,
-           max(i.x for i in items) + reach, max(i.y for i in items) + reach)
+    frames = [view_frame(item, view, entry) for item in items for view in views_for(item)]
+    box = (min(x - size / 2 for x, _, size in frames) - 1, min(y - size / 2 for _, y, size in frames) - 1,
+           max(x + size / 2 for x, _, size in frames) + 1, max(y + size / 2 for _, y, size in frames) + 1)
     stacks: dict[tuple[tuple[str, str, float], ...], Any] = {}
 
     def page_for(stack: Stack) -> Any:
@@ -355,30 +408,34 @@ def draw_board(cli: Path, corpus: Path, labels: Path, board: str, entry: dict[st
         return stacks[key][0]
 
     renders = {side: render_board(cli, path, side, entry.get("outline"), work / f"render-{side}.png")
-               for side in sorted({item.side for item in items})}
+               for side in sorted(sides)}
     render_pages: dict[str, Any] = {}
     for item, view in wanted:
         out = crops / f"{item.id}-{view}.png"
-        if view == "render":
-            calibration = renders[item.side]
+        side = view_side(item, view)
+        x, y, size = view_frame(item, view, entry)
+        moved = (x, y) != (item.x, item.y)
+        if view.startswith("render"):
+            calibration = renders[side]
             if calibration is None:
                 continue
-            if item.side not in render_pages:
+            if side not in render_pages:
                 doc = fitz.open()
                 page = doc.new_page(width=calibration.width, height=calibration.height)
                 page.draw_rect(page.rect, color=None, fill=tuple(int(BACKGROUND[i:i + 2], 16) / 255 for i in (1, 3, 5)))
                 page.insert_image(page.rect, filename=str(calibration.path))
-                render_pages[item.side] = page
-            cx, cy = calibration.to_pixels(item.x, item.y)
-            r = item.near_mm / 2 * calibration.scale
-            save_crop(render_pages[item.side], fitz.Rect(cx - r, cy - r, cx + r, cy + r), out)
+                render_pages[side] = page
+            cx, cy = calibration.to_pixels(x, y)
+            r = size / 2 * calibration.scale
+            ring = calibration.to_pixels(item.x, item.y) if moved else None
+            save_crop(render_pages[side], fitz.Rect(cx - r, cy - r, cx + r, cy + r), out, ring)
         else:
-            size = item.near_mm * (CONTEXT_FACTOR if view == "context" else 1.0)
-            stack = copper_stack(item) if view == "copper" else assembly_stack(item)
+            stack = copper_stack(item) if view == "copper" else assembly_stack(side)
             r = size / 2
-            clip = fitz.Rect((item.x - r - box[0]) * PT_PER_MM, (item.y - r - box[1]) * PT_PER_MM,
-                             (item.x + r - box[0]) * PT_PER_MM, (item.y + r - box[1]) * PT_PER_MM)
-            save_crop(page_for(stack), clip, out)
+            clip = fitz.Rect((x - r - box[0]) * PT_PER_MM, (y - r - box[1]) * PT_PER_MM,
+                             (x + r - box[0]) * PT_PER_MM, (y + r - box[1]) * PT_PER_MM)
+            ring = ((item.x - box[0]) * PT_PER_MM, (item.y - box[1]) * PT_PER_MM) if moved else None
+            save_crop(page_for(stack), clip, out, ring)
         item.views[view] = f"crops/{item.id}-{view}.png"
 
 
@@ -430,6 +487,7 @@ h2{margin:26px 0 2px}
 .crop::after{content:"";position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;
  border:2px solid #0ff;border-radius:50%;pointer-events:none}
 .crop.context::after{width:10px;height:10px;margin:-5px 0 0 -5px}
+.crop.render-other::after,.crop.assembly-other::after{display:none}
 .crop span{position:absolute;left:4px;bottom:4px;background:#000b;color:#fff;font-size:11px;padding:1px 5px;border-radius:2px}
 .no-rings .crop::after{display:none}
 .crop.missing{display:flex;align-items:center;justify-content:center;color:#9ab;font-size:12px;text-align:center}
@@ -453,7 +511,9 @@ textarea{width:100%;height:120px;font:12px ui-monospace,Consolas,monospace}
  A rule stays a warning if at least BAR in PER_RULE of its labelled warning findings are real or style.</p>
  <p>The pre-label is selected until you choose; your choices stay in this browser. When done, download
  <code>labels.json</code> and save it as <code>LABELS_DIR/labels.json</code>. Views are centred on the finding;
- the render and the bottom side are seen from that side, the other views from the top. Click a view to open it.</p>
+ the render and the bottom side are seen from that side, the other views from the top. Findings that span both
+ sides, such as PL006, also show the render and assembly layers of the other side, centred between the finding
+ and the part it names there, with a ring drawn at the finding. Click a view to open it.</p>
 </header>
 <main id="main"></main>
 <script>
@@ -461,7 +521,9 @@ const ITEMS = ITEMS_JSON;
 const PRE = PRE_JSON;
 const KEY = "pcblint-labels-v1";
 const CHOICES = LABELS_JSON;
-const NAMES = {render: "3D render", assembly: "assembly", copper: "copper", context: "context, 3x"};
+const NAMES = {render: "3D render", assembly: "assembly", copper: "copper", context: "context, 3x",
+  "render-other": "3D render, other side", "assembly-other": "assembly, other side"};
+const OTHER_SIDE_RULES = OTHER_SIDE_RULES_JSON;
 let saved = JSON.parse(localStorage.getItem(KEY) || "{}");
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 function current(id) {
@@ -513,7 +575,9 @@ function build() {
       select.insertAdjacentHTML("beforeend", `<option>${rule}</option>`);
     }
     const c = current(item.id);
-    const crops = ["render", "assembly", "copper", "context"].map(v => item.views[v]
+    const views = ["render", "assembly", "copper", "context"].concat(
+      OTHER_SIDE_RULES.includes(item.rule) ? ["render-other", "assembly-other"] : []);
+    const crops = views.map(v => item.views[v]
       ? `<a class="crop ${v}" href="${item.views[v]}" target="_blank"><img loading="lazy" src="${item.views[v]}" alt=""><span>${NAMES[v]}</span></a>`
       : `<div class="crop missing">${NAMES[v]}: not drawn</div>`).join("");
     const pre = PRE[item.id] ? `<div class="pre">Pre-label: <b>${esc(PRE[item.id].label)}</b>. ${esc(PRE[item.id].reason || "")}</div>` : "";
@@ -557,6 +621,7 @@ def write_page(labels: Path, items: list[Item]) -> Path:
     text = (PAGE.replace("BAR_VALUE", str(BAR)).replace("PER_RULE_VALUE", str(PER_RULE))
             .replace("BAR in PER_RULE", f"{BAR} in {PER_RULE}").replace("LABELS_DIR", labels.resolve().as_posix())
             .replace("LABELS_JSON", embed(list(LABELS))).replace("PRE_JSON", embed(pre))
+            .replace("OTHER_SIDE_RULES_JSON", embed(sorted(OTHER_SIDE_RULES)))
             .replace("ITEMS_JSON", embed([asdict(i) for i in items])))
     page = labels / "index.html"
     page.write_text(text, encoding="utf-8")
@@ -583,7 +648,7 @@ def build(corpus: Path, resample: bool) -> int:
     sample_path.write_text(json.dumps([asdict(i) for i in items], indent=1), encoding="utf-8")
     sheets = contact_sheets(labels, items)
     page = write_page(labels, items)
-    missing = sum(len(VIEWS) - len(item.views) for item in items)
+    missing = sum(len(views_for(item)) - len(item.views) for item in items)
     print(f"{len(items)} findings, {missing} views not drawn, {len(sheets)} contact sheets; page {page}")
     return 0
 
