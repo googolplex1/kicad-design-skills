@@ -139,6 +139,9 @@ net and layer it names. Findings with the same rule and subjects are told
 apart by position. Renumbering references or renaming a net therefore makes
 the affected findings new once.
 
+The layout helper's [candidates](layout-scripts.md#comparing-candidates)
+are measured against the stored set of their board, which they only read.
+
 Use `--accept` only when starting work on an existing board, or with the
 user's agreement, never to get past a new finding. The headline always says
 how many warnings are known, which are accepted for now and not resolved.

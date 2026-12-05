@@ -1,4 +1,7 @@
-"""Print the tables a layout script is written from: parts, nets, pads and unrouted connections. Read-only."""
+"""Print the tables a layout script is written from: parts, nets, pads, unrouted connections and candidates.
+
+Read-only: neither the board nor its stored set is written.
+"""
 
 from __future__ import annotations
 
@@ -7,13 +10,9 @@ from collections.abc import Sequence
 from pathlib import Path
 import sys
 
+from .candidates import table
 from .layout import Layout, natural
-
-
-def _table(rows: Sequence[Sequence[str]]) -> str:
-    """Return rows as left-aligned columns, two spaces apart."""
-    widths = [max(len(row[i]) for row in rows) for i in range(len(rows[0]))]
-    return "\n".join("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows)
+from .tables import columns as _table
 
 
 def overview(layout: Layout) -> str:
@@ -88,8 +87,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--unrouted", action="store_true",
                         help="list the unrouted connections and what lies between their pads on each copper layer")
     parser.add_argument("--block", help="with --unrouted, only connections that reach this block")
+    parser.add_argument("--compare", nargs="+", type=Path, metavar="CANDIDATE",
+                        help="measure these copies of the board side by side with it, against its stored set")
+    parser.add_argument("--stage", default="placement", help="with --compare, the check stage (default placement)")
+    parser.add_argument("--config", type=Path, help="with --compare, the linter's TOML configuration")
     args = parser.parse_args(argv)
     try:
+        if args.compare:
+            print(table(args.board, [(path.stem, path) for path in args.compare], args.stage, args.config))
+            return 0
         layout = Layout(args.board)
         if args.unrouted:
             print(unrouted(layout, args.block))

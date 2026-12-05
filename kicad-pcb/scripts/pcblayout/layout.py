@@ -977,8 +977,9 @@ class Layout:
         head = f"crosses {', '.join(parts)}" if parts else "no part in between"
         return f"{head}; {'; '.join(layers)}"
 
-    def _unrouted_inside(self, blocks: dict[str, list[str]]) -> dict[str, int]:
+    def unrouted_inside(self) -> dict[str, int]:
         """Return, per block, how many connections between its own pads copper does not make yet."""
+        blocks = self.blocks()
         member = {key: name for name, keys in blocks.items() for key in keys}
         counts = dict.fromkeys(blocks, 0)
         for pads in self._islands().values():
@@ -993,17 +994,13 @@ class Layout:
 
     # Checking and saving
 
-    def problems(self) -> list[str]:
-        """Return placement mistakes that KiCad's geometry shows at once.
+    def overlaps(self) -> list[tuple[str, str, float, float]]:
+        """Return the pairs of parts on one side whose courtyards overlap, with the overlap of their boxes.
 
-        These are pairs of parts on one side whose courtyards overlap, with
-        the size of the overlap of their boxes, and the parts with a pad
-        outside the board outline, which includes parts not placed yet.
-        Moving one part of a pair by either size clears that overlap. The
-        check command remains the authority; this list only spares a
-        script's author from working out collisions by hand.
+        Each entry is (part, other part, overlap along x, overlap along y)
+        in mm. Moving one part of a pair by either size clears the overlap.
         """
-        found: list[str] = []
+        found = []
         parts = [(fp, self._box(fp), self._courtyard(fp)) for fp in self._board.GetFootprints()]
         for index, (fp, box, polygons) in enumerate(parts):
             for other, other_box, other_polygons in parts[index + 1:]:
@@ -1016,14 +1013,30 @@ class Layout:
                     shared.BooleanIntersection(other_polygons)
                     if shared.Area() / 1e12 < 1e-6:
                         continue
-                found.append(f"{fp.GetReference()} and {other.GetReference()} overlap by "
-                             f"{wide:.2f} mm along x and {high:.2f} mm along y")
+                found.append((str(fp.GetReference()), str(other.GetReference()), wide, high))
+        return found
+
+    def outside(self) -> list[str]:
+        """Return the parts with a pad outside the board outline, which includes parts not placed yet."""
         outline = self._outline()
-        if outline is not None:
-            outside = [str(fp.GetReference()) for fp, _, _ in parts
-                       if any(not outline.Contains(pad.GetPosition()) for pad in fp.Pads())]
-            if outside:
-                found.append(f"parts with pads outside the board outline ({len(outside)}): {', '.join(outside)}")
+        if outline is None:
+            return []
+        return [str(fp.GetReference()) for fp in self._board.GetFootprints()
+                if any(not outline.Contains(pad.GetPosition()) for pad in fp.Pads())]
+
+    def problems(self) -> list[str]:
+        """Return placement mistakes that KiCad's geometry shows at once, as lines of text.
+
+        These are the ``overlaps()``, with their size, and the parts
+        ``outside()`` the board outline. The check command remains the
+        authority; this list only spares a script's author from working out
+        collisions by hand.
+        """
+        found = [f"{first} and {second} overlap by {wide:.2f} mm along x and {high:.2f} mm along y"
+                 for first, second, wide, high in self.overlaps()]
+        outside = self.outside()
+        if outside:
+            found.append(f"parts with pads outside the board outline ({len(outside)}): {', '.join(outside)}")
         return found
 
     def save(self, path: str | Path | None = None, refill: bool = True) -> list[str]:
@@ -1057,7 +1070,7 @@ class Layout:
             print(f"  and {len(found) - SHOWN_PROBLEMS} more")
         blocks = self.blocks()
         if blocks:
-            inside = self._unrouted_inside(blocks)
+            inside = self.unrouted_inside()
             for name, keys in sorted(blocks.items(), key=lambda entry: natural(entry[0])):
                 print(f"  block {name}: parts {len(keys)}, unrouted inside {inside[name]}")
             loose = sorted((part.key for part in self.parts() if not part.block), key=natural)

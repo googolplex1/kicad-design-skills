@@ -4,19 +4,22 @@ import contextlib
 import importlib.util
 import io
 from itertools import pairwise
+import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "kicad-pcb/scripts"))
 
-from pcblayout import Block, Layout, cli, geometry
+from pcblayout import Block, Layout, cli, compare, geometry
 from pcblayout.geometry import with_corners as _with_corners
-from pcblint import kicad_backend, placement
+from pcblint import cli as lint_cli
+from pcblint import kicad_backend, placement, state
 from pcblint import rules as registry
 from pcblint.model import Board, Config
 
@@ -580,6 +583,94 @@ class BlockTests(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(cli.main([str(self.board), "--unrouted", "--block", "ic"]), 2)
         self.assertIn("no block 'ic'", err.getvalue())
+
+
+@unittest.skipUnless(HAS_PCBNEW, "needs the pcbnew module of KiCad's bundled Python")
+class CompareTests(unittest.TestCase):
+    """Candidates built on copies of the fixture board, with the stored sets in a temporary cache folder."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.cache = self.folder / "cache"
+        patch = mock.patch.dict(os.environ, {"LOCALAPPDATA": str(self.cache), "XDG_CACHE_HOME": str(self.cache)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.board = self.folder / "work" / FIXTURE.name
+        self.board.parent.mkdir()
+        shutil.copy2(FIXTURE, self.board)
+
+    def compare(self, build: Callable[..., object], **option: list[object]) -> list[str]:
+        """Run compare without printing and return its table's lines."""
+        with contextlib.redirect_stdout(io.StringIO()):
+            return compare(self.board, build, **option).splitlines()
+
+    @staticmethod
+    def cells(lines: list[str], name: str) -> list[str]:
+        """Return the cells of the table row that starts with ``name``."""
+        line = next(line for line in lines if line.startswith(name))
+        return line[len(name):].split()
+
+    @staticmethod
+    def place(layout: Layout, rotation: float) -> None:
+        """Place U1, C1 and C2 as one block turned by ``rotation``."""
+        ic = layout.block("ic", "U1", 20, 22, rotation=rotation)
+        ic.place("C1", -1.5, 2.0, rotation=270)
+        ic.beside("C2", "U1.4", "right")
+
+    def test_candidates_are_copies_and_the_board_and_stored_set_stay_as_they_were(self) -> None:
+        before = self.board.read_bytes()
+        lines = self.compare(self.place, rotation=[0, 90])
+        self.assertEqual(self.board.read_bytes(), before)
+        self.assertFalse(self.cache.exists())
+        made = sorted(p.name for p in (self.board.parent / "candidates").iterdir())
+        self.assertEqual(made, ["smoke-rotation-0.kicad_pcb", "smoke-rotation-90.kicad_pcb"])
+        self.assertEqual(lines[-1], "Files: candidates/smoke-rotation-0.kicad_pcb, candidates/smoke-rotation-90.kicad_pcb")
+        self.assertIn("no stored set yet", lines[0])
+        self.assertEqual(lines[1].split(), ["current", "rotation=0", "rotation=90"])
+        self.assertEqual(self.cells(lines, "overlapping pairs"), ["0", "0", "0"])
+        self.assertEqual(self.cells(lines, "ic: mm, crossings")[0], "-")
+        self.assertEqual(Layout(self.board.parent / "candidates/smoke-rotation-90.kicad_pcb").blocks(),
+                         {"ic": ["C1", "C2", "U1"]})
+
+    def test_new_warnings_are_counted_against_the_boards_stored_set(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(lint_cli.main([str(self.board), "--stage", "placement"]), 0)
+        stored = state.default_path(self.board).read_bytes()
+
+        def build(layout: Layout, c1: str) -> None:
+            if c1 == "far":
+                layout.place("C1", 35, 5)
+
+        lines = self.compare(build, c1=["near", "far"])
+        self.assertIn("compared with its stored set", lines[0])
+        new = self.cells(lines, "new warnings")
+        self.assertEqual(new[:2], ["0", "0"])
+        self.assertGreater(int(new[2]), 0)
+        self.assertEqual(state.default_path(self.board).read_bytes(), stored)
+
+    def test_a_candidate_that_cannot_be_built_is_listed_with_its_reason(self) -> None:
+        lines = self.compare(self.place, rotation=[90, 45])
+        self.assertEqual(self.cells(lines, "new warnings")[2], "failed")
+        self.assertTrue(any(line.startswith("rotation=45 failed: directions need a frame") for line in lines))
+
+    def test_compare_refuses_anything_but_one_option_with_values(self) -> None:
+        for option in ({}, {"a": [1], "b": [2]}, {"a": "90"}, {"a": []}):
+            with self.assertRaisesRegex(ValueError, "one option|list of values"):
+                compare(self.board, self.place, **option)
+
+    def test_the_command_compares_copies_made_by_hand(self) -> None:
+        copy = self.board.with_name("by-hand.kicad_pcb")
+        layout = Layout(self.board)
+        layout.place("C1", 35, 5)
+        with contextlib.redirect_stdout(io.StringIO()):
+            layout.save(copy)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main([str(self.board), "--compare", str(copy)]), 0)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[1].split(), ["current", "by-hand"])
+        self.assertEqual(lines[-1], "Files: by-hand.kicad_pcb")
 
 
 if __name__ == "__main__":

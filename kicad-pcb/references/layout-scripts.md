@@ -26,7 +26,11 @@ record of the layout: to change the layout, edit the script and run it again.
    each block's unrouted connections, and, when few are left, what lies in
    the way of each one. Move a part by that much and run again. The check
    command measures everything else.
-7. **Keep the reason with the line.** A comment such as `# input capacitor
+7. **Measure alternatives instead of arguing them.** When a block could sit
+   or turn more than one way, build each way on a copy of the board with
+   `compare` and choose from its table. See
+   [Comparing candidates](#comparing-candidates).
+8. **Keep the reason with the line.** A comment such as `# input capacitor
    closes the hot loop` makes the script the layout's notes.
 
 Use one script per stage: `place.py` for the outline and the placement, then
@@ -45,6 +49,7 @@ Run everything with KiCad's bundled Python, which provides `pcbnew`:
 python scripts/pcb_layout.py board.kicad_pcb              # all parts and nets
 python scripts/pcb_layout.py board.kicad_pcb U1 J2        # pads and shape of U1 and J2
 python scripts/pcb_layout.py board.kicad_pcb --unrouted   # what is unrouted and what is in the way
+python scripts/pcb_layout.py board.kicad_pcb --compare a.kicad_pcb b.kicad_pcb   # copies side by side
 python place.py board.kicad_pcb                           # your script; it saves the board
 python scripts/pcb_check.py board.kicad_pcb --stage placement
 ```
@@ -97,6 +102,7 @@ named by its reference; a pad by part and pad number, as in `U1.7`.
 | `shift(parts, dx, dy)` | Moves a group and keeps its arrangement. |
 | `block(name, anchor, x=None, y=None, rotation=None)` | Returns a [block](#blocks). With `x` and `y` it places the anchor first. |
 | `frame(x, y, rotation=0)` | Returns a frame: the calls of a block, measured from a fixed point, without a group. |
+| `compare(board, build, stage="placement", config=None, move_locked=False, **option)` | A function of the package, not a layout call: builds one [candidate](#comparing-candidates) per value of the one option and prints their table. |
 | `track(*points, width=None, layer="F.Cu", bend=None)` | Draws a run through pad names and (x, y) positions. The net comes from the pads; pads of two nets in one run are refused, and so is a pad with no copper on the layer. `bend="straight"` or `"diagonal"` joins points with a 45-degree corner and says which piece comes first. |
 | `via(position_or_pad, net=None, size=None, drill=None, tenting=None, filled=None, capped=None)` | Adds a through via. A position needs `net`. `tenting` is `both`, `front`, `back` or `none`; `filled=True, capped=True` mark a via in a pad. |
 | `near("U1.7", direction, distance)` | Returns the position that far from a pad, for a track end or a via. |
@@ -160,6 +166,67 @@ A block turns as a whole, and its own connections stay routed. Its links to
 the rest of the board and its neighbours do not turn with it: zones and
 tracks drawn outside the block keep their place. `save()` reports what that
 breaks.
+
+## Comparing candidates
+
+A candidate is a copy of the board with one alternative layout. `compare`
+builds one candidate for each value of one option and prints a table that
+measures them side by side with the board as it is. Write the placement as a
+function whose parameter is the choice, so that the same lines serve the
+board and the candidates:
+
+```python
+# place.py
+def place(layout: Layout, buck_rotation: float = 180) -> None:
+    buck = layout.block("buck", "U2", 87.4, 68.25, rotation=buck_rotation)
+    buck.place("C11", 3.3, 0, rotation=270)
+    ...
+
+if __name__ == "__main__":
+    layout = Layout(sys.argv[1])
+    place(layout)
+    layout.save()
+
+# compare_buck.py, run with python -B
+from pcblayout import compare
+from place import place
+compare(sys.argv[1], place, buck_rotation=[0, 90, 180, 270])
+```
+
+`compare` copies the board, with its `.kicad_pro` and `.kicad_dru`, into a
+`candidates` folder beside it, calls `place(layout, buck_rotation=90)` on
+each copy and saves the copy. The function may also call the routing
+functions, so that a candidate is measured routed. A value whose function
+raises `ValueError` appears as failed, with the reason under the table.
+
+```text
+Candidates for board.kicad_pcb, placement stage, compared with its stored set
+                           current  buck_rotation=0  buck_rotation=90  ...
+overlapping pairs          0        2                4
+parts off the board        0        0                0
+new warnings               0        1                1
+fixed findings             0        2                1
+unrouted connections       0        2                2
+unrouted inside blocks     0        0                0
+ratsnest mm                37.3     37.3             37.3
+ratsnest crossings         0        0                0
+buck: mm, crossings        18.2, 0  18.2, 0          18.2, 0
+(no block): mm, crossings  19.1, 0  19.1, 0          19.1, 0
+Files: candidates/board-buck_rotation-0.kicad_pcb, ...
+```
+
+New warnings and fixed findings count against the board's
+[stored set](pcb-lint.md#the-stored-set), as the quick check would, but the
+stored set is only read. Run the quick check on the board first; without a
+stored set, every warning counts as new. `stage=` and `config=` take the
+check command's stage and configuration file. Unrouted connections need the
+routing in the candidate; on a placement alone they count every connection.
+
+Choose a candidate by editing the default in the script and running it on
+the board. Do not copy a candidate over the board: the script is the record.
+To compare copies made another way, such as with `layout.save(path)`, pass
+them to `pcb_layout.py --compare`. Delete the `candidates` folder once the
+choice is made.
 
 ## What it does not do
 

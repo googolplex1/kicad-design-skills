@@ -7,6 +7,7 @@ Terms with a settled meaning in these skills.
 | Anchor part | The part placed first in a functional block, usually the one with the most connections, such as an MCU or converter IC. The block is arranged around it. |
 | Block | A functional block as the layout helper records it: a named KiCad group of parts around an anchor part. A layout script places and routes the block's parts in the anchor's own coordinates, as the anchor lies at rotation 0, so moving or turning the anchor moves or turns the whole block. |
 | Canary rule | A custom DRC rule that always produces a violation. If it does not appear in the report, KiCad did not load the rule file. |
+| Candidate | A copy of a board that holds one alternative layout, such as a block turned another way. The layout helper's `compare` builds candidates in a `candidates` folder beside the board and measures each against the board's stored set without changing either. |
 | Default severity | The severity a PCB linter rule reports unless the project's config sets another in `[severity]`. A rule defaults to warning when at least 80 % of its labelled corpus findings were real or style, and to info otherwise. |
 | Finding | One reported issue from DRC or the PCB linter. It has a rule code, a location and a message. |
 | Layout helper | The bundled `pcblayout` package and its `pcb_layout.py` command. It places parts and draws tracks, vias, zones and the outline through KiCad's `pcbnew` module, and is the only bundled tool that writes the board. |

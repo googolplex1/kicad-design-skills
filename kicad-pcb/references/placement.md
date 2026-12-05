@@ -94,7 +94,7 @@ screenshot alone does not pass it.
 | --- | --- | --- |
 | Pin ownership | Distance from each pin-owned part to its pin, and whether another part sits closer | The owner is the nearest part to its pin, with nothing placed between them |
 | Ratsnest crossings | Crossings within each block and between blocks | Near zero within a block; each remaining crossing has a stated reason |
-| Ratsnest length | Total length, and per block; compare before and after each change | No part whose only connections are long lines |
+| Ratsnest length | Total length, and per block; compare before and after each change, or between [candidates](layout-scripts.md#comparing-candidates) | No part whose only connections are long lines |
 | Signal flow | Positions of the parts of each chain along its flow axis | They progress in one direction, without doubling back |
 | Rotation and alignment | Rotations per part type within a group; near-miss alignments | One rotation per type, or a reason; no row offset of a few tenths of a millimetre |
 | Routing channels | Trial routes of the critical nets | They route without detours or extra vias |
