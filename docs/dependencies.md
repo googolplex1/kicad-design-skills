@@ -15,7 +15,7 @@ commands.
 | `kicad-sch-cleanup-loop` skill | A requested later schematic refinement pass | Same external project; normal creation still includes visual review |
 | `kicad` analysis skill | Applicable design review | Separate integration; record the installed implementation/version before claiming review coverage |
 | Python | The bundled `check_pinmap.py` helper | Standard library only; the helper was exercised with Python 3.13 |
-| KiCad's bundled Python | The PCB linter `pcb_lint.py`, the check command `pcb_check.py`, the layout helper `pcb_layout.py` and layout scripts | Needs the `pcbnew` module of KiCad 10 or later; exercised with KiCad 10.0.7 (Python 3.11.5). The full check also runs that installation's `kicad-cli`. Their unit tests run on any Python 3.11 or later |
+| KiCad's bundled Python | The PCB linter `pcb_lint.py`, the check command `pcb_check.py`, the layout helper `pcb_layout.py` and layout scripts | Needs the `pcbnew` module of KiCad 10 or later; exercised with KiCad 10.0.7 (Python 3.11.5). The full check and `pcb_layout.py --view` also run that installation's `kicad-cli`; `--view` uses the Pillow that KiCad's Python bundles (12.3.0 there). Their unit tests run on any Python 3.11 or later |
 | Image/PDF viewing capability | Inspection of native renders, and optional supplied examples | The agent environment must be able to inspect the exported views |
 
 The external tool project's dependencies include its selected `kiutils` fork.
@@ -74,6 +74,7 @@ behave differently.
 | `PAD.SetLocalThermalGapOverride()` refused an integer, because the binding cannot build its `std::optional<int>` argument. `SetThermalGap()` with an integer set the same override. A benchmark agent dropped its gap setting after the same error. | `pad_connection()` sets the gap through `SetThermalGap()`. |
 | A footprint's reference text angle is an angle on the board, and it turns with later rotations of the footprint. | `designator()` is called after placing the part. |
 | Not KiCad: when `route.py` imported `place.py`, an edit to `place.py` that kept its size and came within the same second as the cached `.pyc` was not recompiled. The cache records the source time in whole seconds and the source size. | The layout scripts reference says to run such scripts with `python -B`. |
+| `kicad-cli pcb render` with a transparent background put the board outline's box in the centre of the image, at the same pixels with parts moved past the edge and with every footprint removed. Copper and pads outside the outline were not drawn; only 3D models can reach past it. The image came out a little smaller than asked, 1680 for 1700 pixels. A render of a 50 mm board at about 33 pixels per mm took 1.1 to 1.3 s. A view with two renders at about 82 pixels per mm took 10 s, and at about 49 pixels per mm 4.5 s. | `--view` finds the outline's pixels in a second render of a copy without 3D models, and asks for at most 50 pixels per mm and 4000 pixels. |
 
 ## Platform boundaries
 

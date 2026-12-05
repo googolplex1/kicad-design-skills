@@ -16,16 +16,17 @@ from unittest import mock
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "kicad-pcb/scripts"))
 
-from pcblayout import Block, Layout, cli, compare, geometry
+from pcblayout import Block, Layout, cli, compare, geometry, view
 from pcblayout.geometry import with_corners as _with_corners
 from pcblint import cli as lint_cli
-from pcblint import kicad_backend, placement, state
+from pcblint import drc, kicad_backend, placement, state
 from pcblint import rules as registry
 from pcblint.model import Board, Config
 
 FIXTURE = root / "tests/fixtures/smoke/smoke.kicad_pcb"
 EXAMPLE = root / "kicad-pcb/assets/layout-example"
 HAS_PCBNEW = importlib.util.find_spec("pcbnew") is not None
+HAS_PILLOW = importlib.util.find_spec("PIL") is not None
 
 
 class CornerTests(unittest.TestCase):
@@ -671,6 +672,62 @@ class CompareTests(unittest.TestCase):
         lines = out.getvalue().splitlines()
         self.assertEqual(lines[1].split(), ["current", "by-hand"])
         self.assertEqual(lines[-1], "Files: by-hand.kicad_pcb")
+
+
+class ProjectionTests(unittest.TestCase):
+    def test_bottom_views_run_from_the_outlines_right_edge(self) -> None:
+        top = view.Projection(4.0, 20.0, 10.0, (0.0, 0.0, 40.0, 20.0), mirrored=False)
+        bottom = view.Projection(4.0, 20.0, 10.0, (0.0, 0.0, 40.0, 20.0), mirrored=True)
+        self.assertEqual(top.to_pixels(10, 5), (60.0, 30.0))
+        self.assertEqual(bottom.to_pixels(10, 5), (140.0, 30.0))
+
+    @unittest.skipUnless(HAS_PILLOW, "needs Pillow, which KiCad's bundled Python provides")
+    def test_calibration_matches_the_opaque_area_to_the_outline(self) -> None:
+        from PIL import Image
+
+        image = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+        image.paste((90, 90, 60, 255), (20, 10, 180, 90))
+        projection = view._calibrate(image, (0.0, 0.0, 40.0, 20.0), mirrored=False)
+        self.assertEqual((projection.scale, projection.left, projection.top), (4.0, 20, 10))
+        with self.assertRaisesRegex(RuntimeError, "does not match the board outline"):
+            view._calibrate(image, (0.0, 0.0, 40.0, 40.0), mirrored=False)
+
+
+@unittest.skipUnless(HAS_PCBNEW and HAS_PILLOW, "needs KiCad's bundled Python with pcbnew and Pillow")
+class ViewTests(unittest.TestCase):
+    def setUp(self) -> None:
+        try:
+            drc.find_kicad_cli()
+        except FileNotFoundError:
+            self.skipTest("needs kicad-cli")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.board = Path(folder.name) / FIXTURE.name
+        shutil.copy2(FIXTURE, self.board)
+
+    def test_views_crop_the_render_and_draw_the_unrouted_connections(self) -> None:
+        from PIL import Image
+
+        layout = Layout(self.board)
+        ic = layout.block("ic", "U1", 20, 22)
+        ic.place("C1", -1.5, 2.0, rotation=270)
+        ic.beside("C2", "U1.4", "right")
+        with contextlib.redirect_stdout(io.StringIO()):
+            layout.save()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main([str(self.board), "--view", "ic"]), 0)
+        lines = out.getvalue().splitlines()
+        self.assertTrue(lines[0].startswith("Wrote ic.png: block ic, "), lines[0])
+        self.assertRegex(lines[1], r"^Unrouted connections in view, drawn in yellow: [1-9]")
+        with Image.open(self.board.parent / "views/ic.png") as image:
+            self.assertEqual(image.size, (view.PIXELS, view.PIXELS))
+            colours = {colour for _, colour in image.getcolors(view.PIXELS * view.PIXELS) or []}
+        self.assertIn(view.UNROUTED, colours)
+        below = view.view(self.board, "R3", self.board.parent / "r3.png", size=6, side="bottom", pixels=120)
+        self.assertIn("part R3, 6.0 mm square", below)
+        self.assertIn("seen from below", below)
+        with self.assertRaisesRegex(ValueError, "no block, part or pad 'X9'"):
+            view.view(self.board, "X9", self.board.parent / "x.png")
 
 
 if __name__ == "__main__":

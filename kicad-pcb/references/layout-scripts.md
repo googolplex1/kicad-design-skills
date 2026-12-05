@@ -16,7 +16,8 @@ record of the layout: to change the layout, edit the script and run it again.
    tracks and vias then take positions in the anchor's own coordinates, so
    moving or turning the whole block is a one-line edit. See [Blocks](#blocks).
 4. **Work one block at a time.** Add the block's lines, run the script, read
-   what it prints, run the quick check, then start the next block.
+   what it prints, run the quick check, look at the block with `--view`,
+   then start the next block.
 5. **Never work out where a pad is, or what a rotation does.** Name the pad,
    as in `U1.7`. `beside` puts a part at a pad, `at_edge` puts a connector at
    a board edge with its opening outwards, `row` lines parts up, and `near`
@@ -50,6 +51,7 @@ python scripts/pcb_layout.py board.kicad_pcb              # all parts and nets
 python scripts/pcb_layout.py board.kicad_pcb U1 J2        # pads and shape of U1 and J2
 python scripts/pcb_layout.py board.kicad_pcb --unrouted   # what is unrouted and what is in the way
 python scripts/pcb_layout.py board.kicad_pcb --compare a.kicad_pcb b.kicad_pcb   # copies side by side
+python scripts/pcb_layout.py board.kicad_pcb --view buck  # a picture of block buck: views/buck.png
 python place.py board.kicad_pcb                           # your script; it saves the board
 python scripts/pcb_check.py board.kicad_pcb --stage placement
 ```
@@ -65,7 +67,19 @@ each copper layer the tracks, vias and zones of other nets and track
 keepouts. A layer marked `clear` is free for a direct route. Add
 `--block NAME` to list only the connections that reach one block.
 
-`pcb_layout.py` never writes the board. A layout script writes it only in
+`--view TARGET` writes a square picture of a block, a part, a pad such as
+`U1.7`, or a point such as `20,15`, cut from KiCad's 3D render of the saved
+board. The unrouted connections in it are drawn as yellow lines and listed
+under the file name. Look at the picture after the numbers say a block is
+done: it shows crowded labels, odd rotations and long detours that no count
+catches. `--size MM` sets the side of the square, by default the target with
+2 mm around it. A part on the back is seen from below, with left and right
+swapped; `--side top` or `--side bottom` chooses. `-o FILE` names the
+picture, which by default goes to `views/TARGET.png` beside the board. Each
+view renders the board twice and takes a few seconds.
+
+`pcb_layout.py` never writes the board; `--view` writes only its picture. A
+layout script writes the board only in
 `save()`, after every line ran without an error, so a failed script leaves
 the board as it was. Close the board in KiCad's editor first, or reload it
 afterwards.

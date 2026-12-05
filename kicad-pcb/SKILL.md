@@ -76,7 +76,8 @@ layout.save()                                          # prints overlaps and the
 - Never check a collision, a clearance or a missing connection by reasoning.
   Run the script, read the problems and unrouted connections it prints, and
   run the check command.
-- Add one functional block at a time: write its lines, run, check, go on.
+- Add one functional block at a time: write its lines, run, check, look at
+  it with `pcb_layout.py board --view BLOCK`, go on.
 - When a block could sit or turn more than one way, build each way on a copy
   of the board with `compare` and choose from its table.
 - Keep each decision in the script with its reason. The script survives a

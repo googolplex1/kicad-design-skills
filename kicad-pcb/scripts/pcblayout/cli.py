@@ -1,6 +1,7 @@
 """Print the tables a layout script is written from: parts, nets, pads, unrouted connections and candidates.
 
-Read-only: neither the board nor its stored set is written.
+Read-only: neither the board nor its stored set is written. ``--view``
+writes a PNG and nothing else.
 """
 
 from __future__ import annotations
@@ -8,11 +9,13 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 from pathlib import Path
+import re
 import sys
 
 from .candidates import table
 from .layout import Layout, natural
 from .tables import columns as _table
+from .view import view
 
 
 def overview(layout: Layout) -> str:
@@ -91,10 +94,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                         help="measure these copies of the board side by side with it, against its stored set")
     parser.add_argument("--stage", default="placement", help="with --compare, the check stage (default placement)")
     parser.add_argument("--config", type=Path, help="with --compare, the linter's TOML configuration")
+    parser.add_argument("--view", metavar="TARGET",
+                        help="write a PNG of a block, part, pad such as U1.7, or point such as 20,15, "
+                             "cut from KiCad's 3D render, with the unrouted connections drawn over it")
+    parser.add_argument("--size", type=float, help="with --view, the side of the square in mm")
+    parser.add_argument("--side", choices=("top", "bottom"), help="with --view, the side to look at")
+    parser.add_argument("-o", "--output", type=Path,
+                        help="with --view, the PNG file (default: views/TARGET.png beside the board)")
     args = parser.parse_args(argv)
     try:
         if args.compare:
             print(table(args.board, [(path.stem, path) for path in args.compare], args.stage, args.config))
+            return 0
+        if args.view:
+            name = re.sub(r"[^A-Za-z0-9._-]+", "_", args.view).strip("_") or "view"
+            out = args.output or args.board.parent / "views" / f"{name}.png"
+            print(view(args.board, args.view, out, args.size, args.side))
             return 0
         layout = Layout(args.board)
         if args.unrouted:
