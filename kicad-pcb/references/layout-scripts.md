@@ -11,16 +11,22 @@ record of the layout: to change the layout, edit the script and run it again.
 2. **Write the placement script in the first minutes and run it.** A rough
    placement that is on the board can be measured. A careful one in your head
    cannot, and it is lost when the context is.
-3. **Work one functional block at a time.** Add the block's lines, run the
-   script, read what it prints, run the quick check, then start the next block.
-4. **Never work out where a pad is, or what a rotation does.** Name the pad,
+3. **Make each functional block a block.** `layout.block("buck", "U2", x, y,
+   rotation=180)` places the block's anchor part. The block's other parts,
+   tracks and vias then take positions in the anchor's own coordinates, so
+   moving or turning the whole block is a one-line edit. See [Blocks](#blocks).
+4. **Work one block at a time.** Add the block's lines, run the script, read
+   what it prints, run the quick check, then start the next block.
+5. **Never work out where a pad is, or what a rotation does.** Name the pad,
    as in `U1.7`. `beside` puts a part at a pad, `at_edge` puts a connector at
    a board edge with its opening outwards, `row` lines parts up, and `near`
    gives a position next to a pad. None of them needs an angle from you.
-5. **Never check a collision by reasoning.** `save()` prints the parts that
-   overlap, by how much, and the parts off the board. Move a part by that
-   much and run again. The check command measures everything else.
-6. **Keep the reason with the line.** A comment such as `# input capacitor
+6. **Never check a collision or a missing connection by reasoning.** `save()`
+   prints the parts that overlap and by how much, the parts off the board,
+   each block's unrouted connections, and, when few are left, what lies in
+   the way of each one. Move a part by that much and run again. The check
+   command measures everything else.
+7. **Keep the reason with the line.** A comment such as `# input capacitor
    closes the hot loop` makes the script the layout's notes.
 
 Use one script per stage: `place.py` for the outline and the placement, then
@@ -28,21 +34,31 @@ Use one script per stage: `place.py` for the outline and the placement, then
 `clear_tracks()`, and with `clear_zones()` when it draws zones, so running it
 again rebuilds the routing instead of drawing it twice. Track ends named by
 pad follow their parts: after a change in `place.py`, run both scripts again.
+When `route.py` imports `place.py`, run it with `python -B`: Python can
+otherwise reuse a stale compiled copy of an edit made within the same second.
 
 ## Commands
 
 Run everything with KiCad's bundled Python, which provides `pcbnew`:
 
 ```text
-python scripts/pcb_layout.py board.kicad_pcb           # all parts and nets
-python scripts/pcb_layout.py board.kicad_pcb U1 J2     # pads and shape of U1 and J2
-python place.py board.kicad_pcb                        # your script; it saves the board
+python scripts/pcb_layout.py board.kicad_pcb              # all parts and nets
+python scripts/pcb_layout.py board.kicad_pcb U1 J2        # pads and shape of U1 and J2
+python scripts/pcb_layout.py board.kicad_pcb --unrouted   # what is unrouted and what is in the way
+python place.py board.kicad_pcb                           # your script; it saves the board
 python scripts/pcb_check.py board.kicad_pcb --stage placement
 ```
 
 The second form also shows each part as it lies at rotation 0: where its
 courtyard and pads are around its origin. A connector whose courtyard reaches
-further to one side than its pads has its body or opening there.
+further to one side than its pads has its body or opening there. The `own x`
+and `own y` of an anchor's pads are the coordinates of its block.
+
+`--unrouted` lists every connection that copper does not make yet, with what
+its straight ratsnest line crosses: the courtyards of other parts, and on
+each copper layer the tracks, vias and zones of other nets and track
+keepouts. A layer marked `clear` is free for a direct route. Add
+`--block NAME` to list only the connections that reach one block.
 
 `pcb_layout.py` never writes the board. A layout script writes it only in
 `save()`, after every line ran without an error, so a failed script leaves
@@ -60,9 +76,9 @@ unit tests run both on a test board.
 layout = Layout("board.kicad_pcb")
 layout.outline([(0, 0), (50, 0), (50, 40), (0, 40)])
 layout.at_edge("J1", "left", along=20, facing="down")   # J1's own lower side points out
-layout.place("U1", 30, 25, rotation=90)        # anchor part
-layout.beside("C1", "U1.3")                    # decoupling capacitor at its pin
-layout.row(["R1", "R2", "R3"], 40, 25, direction="down", pitch=2.5)
+ic = layout.block("ic", "U1", 30, 25, rotation=90)       # anchor part of the block
+ic.beside("C1", "U1.3")                                  # decoupling capacitor at its pin
+ic.row(["R1", "R2", "R3"], 4, 0, direction="down", pitch=2.5)
 layout.save()
 ```
 
@@ -79,30 +95,84 @@ named by its reference; a pad by part and pad number, as in `U1.7`.
 | `beside(part, "C4", direction, gap=0.2)` | Puts the part next to another part, centred on it. Use it to stack parts that cannot all sit at their pins. |
 | `row(parts, x, y, direction="right", pitch=None, gap=0.2)` | Lines parts up from (x, y) with one shared coordinate and an even pitch. Without `pitch`, equal parts end up `gap` apart. |
 | `shift(parts, dx, dy)` | Moves a group and keeps its arrangement. |
+| `block(name, anchor, x=None, y=None, rotation=None)` | Returns a [block](#blocks). With `x` and `y` it places the anchor first. |
+| `frame(x, y, rotation=0)` | Returns a frame: the calls of a block, measured from a fixed point, without a group. |
 | `track(*points, width=None, layer="F.Cu", bend=None)` | Draws a run through pad names and (x, y) positions. The net comes from the pads; pads of two nets in one run are refused, and so is a pad with no copper on the layer. `bend="straight"` or `"diagonal"` joins points with a 45-degree corner and says which piece comes first. |
-| `via(position_or_pad, net=None, size=None, drill=None)` | Adds a through via. A position needs `net`. |
+| `via(position_or_pad, net=None, size=None, drill=None, tenting=None, filled=None, capped=None)` | Adds a through via. A position needs `net`. `tenting` is `both`, `front`, `back` or `none`; `filled=True, capped=True` mark a via in a pad. |
 | `near("U1.7", direction, distance)` | Returns the position that far from a pad, for a track end or a via. |
-| `zone(net, layer, points, priority=0)` | Adds a copper zone with the board's default zone settings. |
+| `zone(net, layer, points, priority=0, clearance=None, name=None, pads=None, min_width=None, thermal_gap=None, spoke_width=None, remove_islands=None)` | Adds a copper zone. Settings not given come from the board's defaults. `pads` is `solid`, `thermal` or `none`. |
+| `pad_connection("U1.7", connection, spoke_width=None, gap=None)` | Sets how zones join one pad, over the zone's setting. |
 | `outline(points, *cutouts)` | Replaces the board outline with a closed polygon. |
-| `text(text, x, y, layer="F.SilkS", size=1.0)` | Adds a board text. |
-| `clear_tracks(nets=None)`, `clear_zones()`, `clear_texts()` | Delete what a script is about to draw again. They also delete work done by hand. |
-| `part(ref)`, `pad("U1.7")`, `pads(ref)`, `nets()`, `own_frame(ref)` | Return current positions, sizes and nets, and a part's shape at rotation 0, for your own calculations in the script. |
-| `problems()`, `save(path=None)` | `save` refills zones, writes the board and prints one summary line and the problems: each pair of overlapping parts with the size of the overlap, and the parts off the board. With `path` it writes a copy and leaves the board as it was. |
+| `text(text, x, y, layer="F.SilkS", size=1.0, rotation=0, bold=False)`, `line(*points, layer="F.SilkS", width=0.15)` | Add a board text or straight lines, such as a marking. |
+| `designator(part, x=None, y=None, size=None, rotation=None, visible=True)` | Moves, sizes, turns, shows or hides a reference designator. It follows later moves of its part, so set it after placing. |
+| `clear_tracks(nets=None)`, `clear_zones()`, `clear_texts()`, `clear_lines()` | Delete what a script is about to draw again. They also delete work done by hand. |
+| `part(ref)`, `pad("U1.7")`, `pads(ref)`, `nets()`, `own_frame(ref)`, `blocks()` | Return current positions, sizes, nets and blocks, and a part's shape at rotation 0, for your own calculations in the script. |
+| `unrouted()`, `explain(connection)` | Return the unrouted connections and what lies along one of them, as `--unrouted` prints them. |
+| `problems()`, `save(path=None)` | `save` refills zones, writes the board and prints one summary line, the problems, each block's parts and unrouted connections inside it, the parts in no block, and the unrouted connections when there are 10 or fewer. A problem is a pair of overlapping parts with the size of the overlap, or a part off the board. With `path` it writes a copy and leaves the board as it was. |
 
 Without `width`, `size` or `drill`, the net class's values apply. A mistake,
 such as an unknown part or a pad on the wrong net, raises `ValueError` with
 the reason. Fix the line and run the script again.
 
+`Layout(board, move_locked=["H1"])` lets the script move the locked parts it
+names. `move_locked=True` unlocks every part; use it only when the user asked
+for the fixed positions to change.
+
+## Blocks
+
+A block is a functional block as the helper records it: a named KiCad group
+of parts around an anchor part. Its coordinates are the anchor's own, as the
+part lies at rotation 0, which are the `own x` and `own y` columns that
+`pcb_layout.py ANCHOR` prints. A block reads the anchor's position each time
+it is used, so everything placed and drawn through it follows the anchor.
+
+```python
+# place.py
+BUCK_ROTATION = 180                               # turning the block is this one edit
+buck = layout.block("buck", "U2", 87.4, 68.25, rotation=BUCK_ROTATION)
+buck.place("C11", 3.3, 0, rotation=270)           # 3.3 mm along U2's own x
+buck.beside("C14", "U2.4")
+buck.row(["R5", "R6"], -3.7, 0.3, direction="down", pitch=1.8, rotation=180)
+
+# route.py
+buck = layout.block("buck", "U2")                 # the anchor stays where place.py put it
+buck.track("U2.8", (1.45, 0.25), "C11.1", width=0.6, bend="straight")
+buck.via(buck.near("C11.2", "down", 0.96), net="GND")
+```
+
+- A block takes the calls `place`, `beside`, `row`, `near`, `track`, `via`,
+  `zone`, `text`, `line` and `designator`, with positions, directions and
+  rotations in the block's coordinates. `at("U2.4")` returns a pad's
+  position in them.
+- A part placed in a block always has a stated rotation, 0 by default, so
+  that turning the anchor turns the part with it.
+- Directions in `beside` and `row` need an anchor turned by a multiple of
+  90 degrees.
+- Parts placed through a block join it. `add(parts)` takes in parts placed
+  otherwise, such as a connector placed with `at_edge`, and `remove(parts)`
+  lets them go. A part belongs to one block.
+- The group stays on the board after the script ends, and KiCad's editor
+  moves the group as one.
+- The group holds parts only. Re-run `route.py` after moving a block in the
+  editor; its copper is drawn from the script.
+
+A block turns as a whole, and its own connections stay routed. Its links to
+the rest of the board and its neighbours do not turn with it: zones and
+tracks drawn outside the block keep their place. `save()` reports what that
+breaks.
+
 ## What it does not do
 
 - It does not choose a placement or a route. Every position is yours, stated
-  relative to pads and parts where possible.
+  relative to pads, parts and anchors where possible.
 - It creates no parts and no nets. Circuit changes belong in the schematic.
-- It moves a locked part only when the script says `Layout(board,
-  move_locked=True)`. A lock marks a fixed position.
+- It moves a locked part only when the script names it in `move_locked`. A
+  lock marks a fixed position.
+- A block's anchor must be on the front. Parts of the block may go to the
+  back.
 - It draws straight tracks and through vias. Arcs, blind vias, differential
   pairs and length tuning are done in KiCad's editor.
-- It does not move reference designators. They follow their part; review the
-  markings after placement.
+- Reference designators follow their part. `designator` moves one; review
+  the markings after placement.
 - Its problem list is a quick aid, not a check. Stage completion is decided
   by the [check command](pcb-lint.md#the-check-command).

@@ -3,16 +3,19 @@
 A layout script creates one ``Layout``, calls its methods and saves::
 
     layout = Layout("board.kicad_pcb")
-    layout.place("U1", 30, 25, rotation=90)
-    layout.beside("C1", "U1.3")
-    layout.track("U1.3", "C1.1", width=0.3)
+    buck = layout.block("buck", "U2", 37.4, 18.25, rotation=180)
+    buck.place("C11", -3.3, 0, rotation=90)
+    buck.beside("C14", "U2.4")
+    buck.track("U2.8", (-1.5, 0.25), "C11.1", width=0.6)
     layout.save()
 
 Positions come from KiCad itself, so a script never works out where a pad is
 after a move or a rotation. All values are millimetres and degrees in KiCad's
 board coordinates: x grows to the right and y grows downwards, so ``up`` is
 towards smaller y. A positive rotation turns a part counter-clockwise as seen
-from the front. A mistake raises ``ValueError`` before anything is saved.
+from the front. A block measures positions from its anchor part instead, as
+the part lies at rotation 0. A mistake raises ``ValueError`` before anything
+is saved.
 """
 
 from __future__ import annotations
@@ -20,18 +23,20 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
+import math
 from pathlib import Path
+import re
 from typing import Any
 
-Point = tuple[float, float]
-Rect = tuple[float, float, float, float]  # xmin, ymin, xmax, ymax in mm
+from .frame import Block, Frame
+from .geometry import Point, Rect, TURNS, segment_meets_box, segments_cross, step, with_corners
 
-DIRECTIONS: dict[str, Point] = {"left": (-1.0, 0.0), "right": (1.0, 0.0), "up": (0.0, -1.0), "down": (0.0, 1.0)}
-# The rotation that turns a part's right side towards each direction; KiCad turns counter-clockwise on screen.
-TURNS: dict[str, int] = {"right": 0, "up": 90, "left": 180, "down": 270}
 SIDES = ("front", "back")
 MIN_KICAD = 10
 SHOWN_PROBLEMS = 20  # save() prints this many problems and counts the rest
+SHOWN_UNROUTED = 10  # save() lists the unrouted connections when there are no more than this many
+TENTING = {"both": (True, True), "front": (True, False), "back": (False, True), "none": (False, False)}
+SAMPLE_MM = 0.25  # spacing of the points at which an unrouted line is tested against zone copper
 
 
 @dataclass(frozen=True)
@@ -58,7 +63,8 @@ class PartInfo:
     ``x`` and ``y`` are the footprint origin, ``side`` is ``front`` or
     ``back`` and ``box`` is the box around the courtyard. ``key`` names the
     part in the other methods: its reference, or its KiCad id when several
-    parts share the reference, as unannotated mounting holes do.
+    parts share the reference, as unannotated mounting holes do. ``block``
+    is the name of the block, a KiCad group, that holds the part, or empty.
     """
 
     ref: str
@@ -72,6 +78,7 @@ class PartInfo:
     box: Rect
     pads: int
     locked: bool
+    block: str = ""
 
     @property
     def width(self) -> float:
@@ -84,6 +91,29 @@ class PartInfo:
         return self.box[3] - self.box[1]
 
 
+@dataclass(frozen=True)
+class Connection:
+    """One unrouted connection: two pads of a net that no copper joins yet, as a ratsnest line shows it."""
+
+    net: str
+    first: str
+    second: str
+    start: Point
+    end: Point
+
+    @property
+    def length(self) -> float:
+        """Return the straight distance between the two pads."""
+        return math.dist(self.start, self.end)
+
+
+def natural(key: str) -> tuple[str, int, str]:
+    """Return a sort key that puts C2 before C10."""
+    match = re.match(r"(\D*)(\d*)", key)
+    assert match is not None
+    return (match[1], int(match[2] or 0), key)
+
+
 def _mm(value: Any) -> float:
     """Convert KiCad internal units (nanometres) to millimetres."""
     return float(value) / 1e6
@@ -94,28 +124,12 @@ def _rect(box: Any) -> Rect:
     return (_mm(box.GetLeft()), _mm(box.GetTop()), _mm(box.GetRight()), _mm(box.GetBottom()))
 
 
-def _step(direction: str) -> Point:
-    """Return the unit step of a direction name, or raise ValueError for an unknown one."""
-    if direction not in DIRECTIONS:
-        raise ValueError(f"unknown direction {direction!r}; use one of {', '.join(DIRECTIONS)}")
-    return DIRECTIONS[direction]
-
-
-def _with_corners(places: Sequence[Point], diagonal_first: bool) -> list[Point]:
-    """Return the points of a run with a 45-degree corner added between points that are not in line."""
-    run = [places[0]]
-    for end in places[1:]:
-        start = run[-1]
-        dx, dy = end[0] - start[0], end[1] - start[1]
-        slant = min(abs(dx), abs(dy))
-        if slant > 1e-6 and abs(abs(dx) - abs(dy)) > 1e-6:
-            diagonal = (slant if dx > 0 else -slant, slant if dy > 0 else -slant)
-            if diagonal_first:
-                run.append((start[0] + diagonal[0], start[1] + diagonal[1]))
-            else:
-                run.append((end[0] - diagonal[0], end[1] - diagonal[1]))
-        run.append(end)
-    return run
+def _distance_to_segment(point: Point, start: Point, end: Point) -> float:
+    """Return the distance from a point to the segment between ``start`` and ``end``."""
+    dx, dy = end[0] - start[0], end[1] - start[1]
+    length = dx * dx + dy * dy
+    t = 0.0 if length == 0 else max(0.0, min(1.0, ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / length))
+    return math.dist(point, (start[0] + t * dx, start[1] + t * dy))
 
 
 class Layout:
@@ -126,11 +140,12 @@ class Layout:
     board
         Path of the ``.kicad_pcb`` file.
     move_locked
-        Whether locked parts may be moved. By default moving one is an error,
+        Which locked parts may be moved: ``True`` for all, or the keys of
+        the parts, such as ``["H1"]``. By default moving one is an error,
         because a lock marks a fixed position.
     """
 
-    def __init__(self, board: str | Path, move_locked: bool = False) -> None:
+    def __init__(self, board: str | Path, move_locked: bool | Iterable[str] = False) -> None:
         """Load the board with KiCad's ``pcbnew`` module."""
         import pcbnew  # type: ignore[import-not-found]
 
@@ -142,12 +157,19 @@ class Layout:
             raise FileNotFoundError(f"board file not found: {self.path}")
         self._kicad: Any = pcbnew
         self._board: Any = pcbnew.LoadBoard(str(self.path))
-        self._move_locked = move_locked
         self._by_key: dict[str, list[Any]] = {}
         for fp in self._board.GetFootprints():
             self._by_key.setdefault(str(fp.GetReference()), []).append(fp)
             self._by_key[str(fp.m_Uuid.AsString())] = [fp]
         self._copper = {str(self._board.GetLayerName(lid)): lid for lid in self._board.GetEnabledLayers().CuStack()}
+        self._blocks: dict[str, Block] = {}
+        self._joined: dict[str, str] = {}  # part key -> the block this script added it to
+        if isinstance(move_locked, bool):
+            self._move_locked, self._unlocked = move_locked, frozenset[str]()
+        else:
+            keys = [move_locked] if isinstance(move_locked, str) else list(move_locked)
+            self._move_locked = False
+            self._unlocked = frozenset(str(self._find(key).m_Uuid.AsString()) for key in keys)
 
     # Looking things up
 
@@ -160,6 +182,11 @@ class Layout:
             raise ValueError(f"no part {key!r} on the board")
         ids = ", ".join(str(fp.m_Uuid.AsString()) for fp in found)
         raise ValueError(f"{len(found)} parts share the reference {key!r}; name one by its id instead: {ids}")
+
+    def _key_of(self, fp: Any) -> str:
+        """Return the key that names a footprint: its reference, or its id when the reference is shared."""
+        ref = str(fp.GetReference())
+        return ref if len(self._by_key[ref]) == 1 else str(fp.m_Uuid.AsString())
 
     def _point(self, x: float, y: float) -> Any:
         """Return a KiCad point from millimetres."""
@@ -237,13 +264,14 @@ class Layout:
         return _rect(outline.BBox()) if outline is not None else None
 
     def part(self, key: str) -> PartInfo:
-        """Return where a part is now, with its courtyard box."""
+        """Return where a part is now, with its courtyard box and its block."""
         fp = self._find(key)
-        ref = str(fp.GetReference())
-        name = ref if len(self._by_key[ref]) == 1 else str(fp.m_Uuid.AsString())
-        return PartInfo(ref, name, str(fp.GetValue()), str(fp.GetFPID().GetLibItemName()), _mm(fp.GetPosition().x),
-                        _mm(fp.GetPosition().y), float(fp.GetOrientationDegrees()) % 360,
-                        "back" if fp.IsFlipped() else "front", self._box(fp), len(fp.Pads()), bool(fp.IsLocked()))
+        group = fp.GetParentGroup()
+        return PartInfo(str(fp.GetReference()), self._key_of(fp), str(fp.GetValue()),
+                        str(fp.GetFPID().GetLibItemName()), _mm(fp.GetPosition().x), _mm(fp.GetPosition().y),
+                        float(fp.GetOrientationDegrees()) % 360, "back" if fp.IsFlipped() else "front",
+                        self._box(fp), len(fp.Pads()), bool(fp.IsLocked()),
+                        str(group.GetName()) if group is not None else "")
 
     def parts(self) -> list[PartInfo]:
         """Return all parts in the board's order."""
@@ -292,17 +320,113 @@ class Layout:
         A script uses it for the end of a short track or for a via next to a
         pad, instead of adding to coordinates by hand.
         """
-        step = _step(direction)
+        dx, dy = step(direction)
         x, y = self.pad(target).at if isinstance(target, str) else (float(target[0]), float(target[1]))
-        return (x + step[0] * distance, y + step[1] * distance)
+        return (x + dx * distance, y + dy * distance)
+
+    # Blocks and frames
+
+    def frame(self, x: float, y: float, rotation: float = 0.0) -> Frame:
+        """Return a frame whose origin is (x, y) on the board, turned by ``rotation``.
+
+        Its calls take positions, directions and rotations in its own
+        coordinates, for example measured from a board corner.
+        """
+        return Frame(self, x, y, rotation)
+
+    def block(self, name: str, anchor: str, x: float | None = None, y: float | None = None,
+              rotation: float | None = None) -> Block:
+        """Return a functional block: a KiCad group of parts measured from its anchor part.
+
+        With ``x`` and ``y``, the anchor's origin moves there first, turned
+        by ``rotation`` when given; without them, the anchor stays where it
+        is, for example in a routing script. The block's coordinates are
+        the anchor's own, as it lies at rotation 0, so moving or turning
+        the anchor in this one line moves or turns everything placed and
+        drawn through the block. The anchor must be on the front.
+        """
+        if not name.strip():
+            raise ValueError("a block needs a name")
+        if (x is None) != (y is None):
+            raise ValueError("give both x and y to place the anchor, or neither")
+        fp = self._find(anchor)
+        key = self._key_of(fp)
+        known = self._blocks.get(name)
+        if known is not None and known.anchor != key:
+            raise ValueError(f"block {name!r} already has the anchor {known.anchor}")
+        if fp.IsFlipped():
+            raise ValueError(f"{key} is on the back; a block's anchor must be on the front")
+        if x is not None and y is not None:
+            self.place(key, x, y, rotation=rotation)
+        elif rotation is not None:
+            self._turn(fp, rotation, None)
+        block = known or Block(self, name, key)
+        self._blocks[name] = block
+        self._join(key, block)
+        return block
+
+    def blocks(self) -> dict[str, list[str]]:
+        """Return the keys of the parts of each block on the board, from this script or from earlier runs.
+
+        A block is a KiCad group with a name; groups drawn in KiCad's editor
+        count too.
+        """
+        found: dict[str, list[str]] = {}
+        for fp in self._board.GetFootprints():
+            group = fp.GetParentGroup()
+            if group is not None and str(group.GetName()):
+                found.setdefault(str(group.GetName()), []).append(self._key_of(fp))
+        return {name: sorted(keys, key=natural) for name, keys in found.items()}
+
+    def _group(self, name: str) -> Any:
+        """Return the KiCad group with a name, created when the board has none."""
+        for group in self._board.Groups():
+            if str(group.GetName()) == name:
+                return group
+        group = self._kicad.PCB_GROUP(self._board)
+        group.SetName(name)
+        self._board.Add(group)
+        return group
+
+    def _join(self, key: str, block: Block) -> None:
+        """Add a part to a block's group; Block.add documents the rules."""
+        fp = self._find(key)
+        key = self._key_of(fp)
+        earlier = self._joined.get(key)
+        if earlier is not None and earlier != block.name:
+            raise ValueError(f"{key} is already in block {earlier!r}; a part belongs to one block")
+        current = fp.GetParentGroup()
+        if current is not None and str(current.GetName()) != block.name:
+            current.RemoveItem(fp)
+            current = None
+        if current is None:
+            self._group(block.name).AddItem(fp)
+        self._joined[key] = block.name
+
+    def _leave(self, key: str, block: Block) -> None:
+        """Take a part out of a block's group."""
+        fp = self._find(key)
+        key = self._key_of(fp)
+        group = fp.GetParentGroup()
+        if group is None or str(group.GetName()) != block.name:
+            raise ValueError(f"{key} is not in block {block.name!r}")
+        if key == block.anchor:
+            raise ValueError(f"{key} is the anchor of block {block.name!r} and stays in it")
+        group.RemoveItem(fp)
+        self._joined.pop(key, None)
+
+    def _members(self, name: str, anchor: str) -> list[str]:
+        """Return the keys of a block's parts, the anchor first."""
+        keys = self.blocks().get(name, [])
+        return sorted(keys, key=lambda key: (key != anchor, natural(key)))
 
     # Placing parts
 
     def _turn(self, fp: Any, rotation: float | None, side: str | None) -> None:
         """Put a part on a board side and rotate it, after checking that it may move."""
-        if fp.IsLocked() and not self._move_locked:
-            raise ValueError(f"{fp.GetReference()} is locked, which marks a fixed position; "
-                             "leave it, or create the Layout with move_locked=True")
+        if fp.IsLocked() and not self._move_locked and str(fp.m_Uuid.AsString()) not in self._unlocked:
+            raise ValueError(f"{fp.GetReference()} is locked, which marks a fixed position; leave it, or name it in "
+                             f"Layout(board, move_locked=[{self._key_of(fp)!r}])")
         if side is not None:
             if side not in SIDES:
                 raise ValueError(f"unknown side {side!r}; use front or back")
@@ -337,22 +461,22 @@ class Layout:
         suit, so a script states no angle. Without ``facing`` the rotation
         stays. The board edge is the box around the outline.
         """
-        step = _step(edge)
+        edge_step = step(edge)
         board = self.board_box()
         if board is None:
             raise ValueError("the board has no outline yet; draw it with outline() before placing parts at its edge")
         fp = self._find(key)
         self._turn(fp, None, None)
         if facing is not None:
-            _step(facing)
+            step(facing)
             fp.SetOrientationDegrees(float((TURNS[edge] - TURNS[facing]) % 360))
         box = self._box(fp)
-        if step[0]:
-            dx = (board[0] - overhang - box[0]) if step[0] < 0 else (board[2] + overhang - box[2])
+        if edge_step[0]:
+            dx = (board[0] - overhang - box[0]) if edge_step[0] < 0 else (board[2] + overhang - box[2])
             dy = along - (box[1] + box[3]) / 2
         else:
             dx = along - (box[0] + box[2]) / 2
-            dy = (board[1] - overhang - box[1]) if step[1] < 0 else (board[3] + overhang - box[3])
+            dy = (board[1] - overhang - box[1]) if edge_step[1] < 0 else (board[3] + overhang - box[3])
         at = fp.GetPosition()
         fp.SetPosition(self._point(_mm(at.x) + dx, _mm(at.y) + dy))
 
@@ -372,28 +496,28 @@ class Layout:
         the largest courtyard size along the row plus ``gap``, so equal parts
         end up ``gap`` apart.
         """
-        step = _step(direction)
+        dx, dy = step(direction)
         found = [self._find(key) for key in keys]
         for fp in found:
             self._turn(fp, rotation, side)
         if pitch is None:
-            axis = 0 if step[0] else 1
+            axis = 0 if dx else 1
             pitch = max(self._box(fp)[axis + 2] - self._box(fp)[axis] for fp in found) + gap
         for index, fp in enumerate(found):
-            fp.SetPosition(self._point(x + index * pitch * step[0], y + index * pitch * step[1]))
+            fp.SetPosition(self._point(x + index * pitch * dx, y + index * pitch * dy))
 
-    def _facing(self, fp: Any, net: str, step: Point) -> tuple[float, Point, Rect]:
-        """Return how far a part's facing spot lies along a step, that spot, and the part's box.
+    def _facing(self, fp: Any, net: str, direction: Point) -> tuple[float, Point, Rect]:
+        """Return how far a part's facing spot lies along a direction, that spot, and the part's box.
 
         The spot is the part's pad on ``net`` that lies furthest against the
-        step, measured from the centre of its box. Without a net it is that
-        centre. A smaller distance means the pad faces the target better.
+        direction, measured from the centre of its box. Without a net it is
+        that centre. A smaller distance means the pad faces the target better.
         """
         box = self._box(fp)
         centre = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
         spots = [(_mm(pad.GetPosition().x), _mm(pad.GetPosition().y)) for pad in fp.Pads()
                  if net and str(pad.GetNetname()) == net] or [centre]
-        reach, spot = min(((s[0] - centre[0]) * step[0] + (s[1] - centre[1]) * step[1], s) for s in spots)
+        reach, spot = min(((s[0] - centre[0]) * direction[0] + (s[1] - centre[1]) * direction[1], s) for s in spots)
         return reach, spot, box
 
     def beside(self, key: str, target: str, direction: str | None = None, gap: float = 0.2,
@@ -429,7 +553,7 @@ class Layout:
                 raise ValueError(f"give a direction to place {key} beside the part {target}")
             edges = {"left": aim[0] - box[0], "right": box[2] - aim[0], "up": aim[1] - box[1], "down": box[3] - aim[1]}
             direction = min(edges, key=lambda name: edges[name])
-        step = _step(direction)
+        way = step(direction)
         self._turn(fp, None, "back" if anchor.IsFlipped() else "front")
 
         current = float(fp.GetOrientationDegrees()) % 360
@@ -442,17 +566,17 @@ class Layout:
         best_angle, best_reach = angles[0], None
         for angle in angles:
             fp.SetOrientationDegrees(angle)
-            reach = self._facing(fp, net, step)[0]
+            reach = self._facing(fp, net, way)[0]
             if best_reach is None or reach < best_reach - 1e-6:
                 best_angle, best_reach = angle, reach
         fp.SetOrientationDegrees(best_angle)
-        _, spot, own_box = self._facing(fp, net, step)
-        if step[0]:
-            dx = (box[0] - gap - own_box[2]) if step[0] < 0 else (box[2] + gap - own_box[0])
+        _, spot, own_box = self._facing(fp, net, way)
+        if way[0]:
+            dx = (box[0] - gap - own_box[2]) if way[0] < 0 else (box[2] + gap - own_box[0])
             dy = aim[1] - spot[1]
         else:
             dx = aim[0] - spot[0]
-            dy = (box[1] - gap - own_box[3]) if step[1] < 0 else (box[3] + gap - own_box[1])
+            dy = (box[1] - gap - own_box[3]) if way[1] < 0 else (box[3] + gap - own_box[1])
         at = fp.GetPosition()
         fp.SetPosition(self._point(_mm(at.x) + dx, _mm(at.y) + dy))
 
@@ -479,6 +603,11 @@ class Layout:
         ``"straight"`` draws the horizontal or vertical piece first,
         ``"diagonal"`` the 45-degree piece.
         """
+        self._draw_track(list(points), width, layer, net, bend, None)
+
+    def _draw_track(self, points: Sequence[str | Point], width: float | None, layer: str, net: str | None,
+                    bend: str | None, frame: Frame | None) -> None:
+        """Draw a run of tracks; with a frame, 45-degree corners follow the frame's axes."""
         if bend not in (None, "straight", "diagonal"):
             raise ValueError(f"unknown bend {bend!r}; use straight or diagonal")
         if len(points) < 2:
@@ -502,8 +631,12 @@ class Layout:
             raise ValueError("a track between positions needs net=...; name a pad or give the net")
         item = self._net(next(iter(nets)))
         size = self._kicad.FromMM(width) if width is not None else self._netclass(item).GetTrackWidth()
-        if bend is not None:
-            places = _with_corners(places, bend == "diagonal")
+        if bend is not None and frame is None:
+            places = with_corners(places, bend == "diagonal")
+        elif bend is not None and frame is not None:
+            local = [frame.to_frame(p) for p in places]
+            board = dict(zip(local, places))
+            places = [board.get(p) or frame.to_board(p) for p in with_corners(local, bend == "diagonal")]
         for start, end in pairwise(places):
             if start == end:
                 continue
@@ -515,13 +648,19 @@ class Layout:
             track.SetNet(item)
             self._board.Add(track)
 
-    def via(self, at: str | Point, net: str | None = None, size: float | None = None,
-            drill: float | None = None) -> None:
+    def via(self, at: str | Point, net: str | None = None, size: float | None = None, drill: float | None = None,
+            tenting: str | None = None, filled: bool | None = None, capped: bool | None = None) -> None:
         """Add a through via at a position, or in a pad named like ``U1.7``.
 
         A position needs ``net``. Without ``size`` and ``drill``, the net
-        class's via diameter and drill apply.
+        class's via diameter and drill apply. ``tenting`` names the sides
+        where solder mask covers the via: ``both``, ``front``, ``back`` or
+        ``none``. ``filled`` and ``capped`` ask the fabricator to fill the
+        hole and plate over it, as a via in a pad needs. Without these three,
+        the board's settings apply.
         """
+        if tenting is not None and tenting not in TENTING:
+            raise ValueError(f"unknown tenting {tenting!r}; use one of {', '.join(TENTING)}")
         if isinstance(at, str):
             _, pad = self._pad(at)
             place = (_mm(pad.GetPosition().x), _mm(pad.GetPosition().y))
@@ -534,14 +673,46 @@ class Layout:
             raise ValueError("a via at a position needs net=...")
         item = self._net(net)
         netclass = self._netclass(item)
-        via = self._kicad.PCB_VIA(self._board)
+        kicad = self._kicad
+        via = kicad.PCB_VIA(self._board)
         via.SetPosition(self._point(*place))
-        via.SetViaType(self._kicad.VIATYPE_THROUGH)
-        via.SetLayerPair(self._kicad.F_Cu, self._kicad.B_Cu)
-        via.SetWidth(self._kicad.F_Cu, self._kicad.FromMM(size) if size is not None else netclass.GetViaDiameter())
-        via.SetDrill(self._kicad.FromMM(drill) if drill is not None else netclass.GetViaDrill())
+        via.SetViaType(kicad.VIATYPE_THROUGH)
+        via.SetLayerPair(kicad.F_Cu, kicad.B_Cu)
+        via.SetWidth(kicad.F_Cu, kicad.FromMM(size) if size is not None else netclass.GetViaDiameter())
+        via.SetDrill(kicad.FromMM(drill) if drill is not None else netclass.GetViaDrill())
         via.SetNet(item)
+        if tenting is not None:
+            front, back = TENTING[tenting]
+            via.SetFrontTentingMode(kicad.TENTING_MODE_TENTED if front else kicad.TENTING_MODE_NOT_TENTED)
+            via.SetBackTentingMode(kicad.TENTING_MODE_TENTED if back else kicad.TENTING_MODE_NOT_TENTED)
+        if filled is not None:
+            via.SetFillingMode(kicad.FILLING_MODE_FILLED if filled else kicad.FILLING_MODE_NOT_FILLED)
+        if capped is not None:
+            via.SetCappingMode(kicad.CAPPING_MODE_CAPPED if capped else kicad.CAPPING_MODE_NOT_CAPPED)
         self._board.Add(via)
+
+    def _connection(self, name: str) -> Any:
+        """Return KiCad's zone connection for ``solid``, ``thermal`` or ``none``, or raise ValueError."""
+        modes = {"solid": self._kicad.ZONE_CONNECTION_FULL, "thermal": self._kicad.ZONE_CONNECTION_THERMAL,
+                 "none": self._kicad.ZONE_CONNECTION_NONE}
+        if name not in modes:
+            raise ValueError(f"unknown pad connection {name!r}; use solid, thermal or none")
+        return modes[name]
+
+    def pad_connection(self, pad: str, connection: str, spoke_width: float | None = None,
+                       gap: float | None = None) -> None:
+        """Set how zones join one pad, such as ``U1.7``, over the zone's own setting.
+
+        ``connection`` is ``solid``, ``thermal`` or ``none``. ``spoke_width``
+        and ``gap`` size a thermal relief.
+        """
+        mode = self._connection(connection)
+        _, item = self._pad(pad)
+        item.SetLocalZoneConnection(mode)
+        if spoke_width is not None:
+            item.SetLocalThermalSpokeWidthOverride(self._kicad.FromMM(spoke_width))
+        if gap is not None:
+            item.SetThermalGap(self._kicad.FromMM(gap))  # SetLocalThermalGapOverride refuses a plain int
 
     def clear_tracks(self, nets: Iterable[str] | None = None) -> int:
         """Delete all tracks and vias, or only those of the given nets, and return how many.
@@ -555,7 +726,7 @@ class Layout:
             self._board.Delete(item)  # Remove() leaves pcbnew's Python objects unusable
         return len(doomed)
 
-    # Outline, zones and texts
+    # Outline, zones and markings
 
     def _polygon(self, points: Sequence[Point], what: str) -> list[Any]:
         """Return KiCad points of a closed polygon, or raise ValueError when it has fewer than three corners."""
@@ -580,21 +751,42 @@ class Layout:
             self._board.Add(shape)
 
     def zone(self, net: str, layer: str, points: Sequence[Point], priority: int = 0,
-             clearance: float | None = None) -> None:
+             clearance: float | None = None, name: str | None = None, pads: str | None = None,
+             min_width: float | None = None, thermal_gap: float | None = None, spoke_width: float | None = None,
+             remove_islands: bool | None = None) -> None:
         """Add a copper zone of a net on one copper layer, as a polygon through the points.
 
-        The zone takes the board's default zone settings. A zone with a
-        higher ``priority`` fills first where two zones overlap. Zones are
-        filled when the board is saved.
+        The zone takes the board's default zone settings, except those given:
+        ``name`` for the editor, ``pads`` to join pads ``solid``, by
+        ``thermal`` relief or not at all (``none``), ``min_width`` of the
+        fill, ``thermal_gap`` and ``spoke_width`` of thermal reliefs, and
+        ``remove_islands`` for unconnected fill pieces. A zone with a higher
+        ``priority`` fills first where two zones overlap. Zones are filled
+        when the board is saved.
         """
         corners = self._polygon(points, "a zone")
-        zone = self._kicad.ZONE(self._board)
+        mode = self._connection(pads) if pads is not None else None
+        kicad = self._kicad
+        zone = kicad.ZONE(self._board)
         self._board.GetDesignSettings().GetDefaultZoneSettings().ExportSetting(zone)
         zone.SetLayer(self._layer(layer))
         zone.SetNet(self._net(net))
         zone.SetAssignedPriority(int(priority))
         if clearance is not None:
-            zone.SetLocalClearance(self._kicad.FromMM(clearance))
+            zone.SetLocalClearance(kicad.FromMM(clearance))
+        if name is not None:
+            zone.SetZoneName(name)
+        if mode is not None:
+            zone.SetPadConnection(mode)
+        if min_width is not None:
+            zone.SetMinThickness(kicad.FromMM(min_width))
+        if thermal_gap is not None:
+            zone.SetThermalReliefGap(kicad.FromMM(thermal_gap))
+        if spoke_width is not None:
+            zone.SetThermalReliefSpokeWidth(kicad.FromMM(spoke_width))
+        if remove_islands is not None:
+            zone.SetIslandRemovalMode(kicad.ISLAND_REMOVAL_MODE_ALWAYS if remove_islands
+                                      else kicad.ISLAND_REMOVAL_MODE_NEVER)
         shape = zone.Outline()
         shape.NewOutline()
         for corner in corners:
@@ -616,17 +808,53 @@ class Layout:
         return layer
 
     def text(self, text: str, x: float, y: float, layer: str = "F.SilkS", size: float = 1.0,
-             rotation: float = 0.0) -> None:
+             rotation: float = 0.0, bold: bool = False) -> None:
         """Add a text centred at (x, y), ``size`` mm high; texts on back layers are mirrored."""
         item = self._kicad.PCB_TEXT(self._board)
         item.SetText(text)
         item.SetLayer(self._drawing_layer(layer))
         item.SetPosition(self._point(x, y))
         item.SetTextSize(self._kicad.VECTOR2I(self._kicad.FromMM(size), self._kicad.FromMM(size)))
-        item.SetTextThickness(self._kicad.FromMM(size * 0.15))
+        item.SetTextThickness(self._kicad.FromMM(size * (0.2 if bold else 0.15)))
+        item.SetBold(bool(bold))
         item.SetTextAngleDegrees(float(rotation))
         item.SetMirrored(bool(self._kicad.IsBackLayer(item.GetLayer())))
         self._board.Add(item)
+
+    def line(self, *points: Point, layer: str = "F.SilkS", width: float = 0.15) -> None:
+        """Draw straight lines through the points on a board layer, such as a marking on the silkscreen."""
+        if len(points) < 2:
+            raise ValueError("a line needs at least two points")
+        layer_id = self._drawing_layer(layer)
+        for start, end in pairwise(points):
+            shape = self._kicad.PCB_SHAPE(self._board, self._kicad.SHAPE_T_SEGMENT)
+            shape.SetLayer(layer_id)
+            shape.SetWidth(self._kicad.FromMM(width))
+            shape.SetStart(self._point(*start))
+            shape.SetEnd(self._point(*end))
+            self._board.Add(shape)
+
+    def designator(self, key: str, x: float | None = None, y: float | None = None, size: float | None = None,
+                   rotation: float | None = None, visible: bool = True) -> None:
+        """Move, resize, turn, show or hide a part's reference designator.
+
+        (x, y) is the text's centre on the board and ``size`` its height in
+        mm. ``rotation`` is its angle on the board; KiCad keeps it readable.
+        What is not given stays. The designator follows later moves and
+        turns of its part, so set it after placing the part.
+        """
+        if (x is None) != (y is None):
+            raise ValueError("give both x and y to move a designator, or neither")
+        label = self._find(key).Reference()
+        if x is not None and y is not None:
+            label.SetTextPos(self._point(x, y))
+        if size is not None:
+            label.SetTextSize(self._kicad.VECTOR2I(self._kicad.FromMM(size), self._kicad.FromMM(size)))
+            label.SetTextThickness(self._kicad.FromMM(size * 0.15))
+        if rotation is not None:
+            label.SetTextAngleDegrees(float(rotation))
+            label.SetKeepUpright(True)
+        label.SetVisible(bool(visible))
 
     def clear_texts(self, layers: Iterable[str] = ("F.SilkS", "B.SilkS")) -> int:
         """Delete the board's own texts on the given layers and return how many; footprint texts stay."""
@@ -635,6 +863,133 @@ class Layout:
         for item in doomed:
             self._board.Delete(item)
         return len(doomed)
+
+    def clear_lines(self, layers: Iterable[str] = ("F.SilkS", "B.SilkS")) -> int:
+        """Delete the board's own straight lines on the given layers and return how many; footprints keep theirs."""
+        wanted = {self._drawing_layer(name) for name in layers}
+        doomed = [d for d in self._board.GetDrawings() if d.GetClass() == "PCB_SHAPE"
+                  and d.GetShape() == self._kicad.SHAPE_T_SEGMENT and d.GetLayer() in wanted]
+        for item in doomed:
+            self._board.Delete(item)
+        return len(doomed)
+
+    # Connections
+
+    def _islands(self) -> dict[str, list[tuple[str, Any, Any, int]]]:
+        """Return the pads of each net with two or more pads, as (name, footprint, pad, island).
+
+        Pads that copper joins, through tracks, vias or filled zones, share
+        an island number.
+        """
+        self._board.BuildConnectivity()
+        connectivity = self._board.GetConnectivity()
+        by_net: dict[str, list[tuple[str, Any, Any]]] = {}
+        for fp in self._board.GetFootprints():
+            for pad in fp.Pads():
+                if pad.GetNetname():
+                    by_net.setdefault(str(pad.GetNetname()), []).append((f"{fp.GetReference()}.{pad.GetNumber()}",
+                                                                         fp, pad))
+        found: dict[str, list[tuple[str, Any, Any, int]]] = {}
+        for net, pads in by_net.items():
+            if len(pads) < 2:
+                continue
+            index = {str(pad.m_Uuid.AsString()): i for i, (_, _, pad) in enumerate(pads)}
+            island = [-1] * len(pads)
+            for i, (_, _, pad) in enumerate(pads):
+                if island[i] >= 0:
+                    continue
+                island[i] = i
+                for item in connectivity.GetConnectedItems(pad):
+                    j = index.get(str(item.m_Uuid.AsString())) if item.GetClass() == "PAD" else None
+                    if j is not None:
+                        island[j] = i
+            found[net] = [(name, fp, pad, island[i]) for i, (name, fp, pad) in enumerate(pads)]
+        return found
+
+    def unrouted(self) -> list[Connection]:
+        """Return the connections that copper does not make yet.
+
+        Like KiCad's ratsnest, the separate copper islands of each net are
+        joined by the shortest lines between their pads. Zone fills count as
+        they are now; ``save()`` refills them first. ``explain`` says what
+        lies along each line.
+        """
+        found: list[Connection] = []
+        for net, pads in sorted(self._islands().items()):
+            islands: dict[int, list[tuple[str, Point]]] = {}
+            for name, _, pad, island in pads:
+                islands.setdefault(island, []).append((name, (_mm(pad.GetPosition().x), _mm(pad.GetPosition().y))))
+            groups = list(islands.values())
+
+            def closest(a: list[tuple[str, Point]], b: list[tuple[str, Point]]) -> tuple[float, str, Point, str, Point]:
+                return min((math.dist(p[1], q[1]), p[0], p[1], q[0], q[1]) for p in a for q in b)
+
+            best = {k: closest(groups[0], groups[k]) for k in range(1, len(groups))}
+            while best:
+                k = min(best, key=lambda n: best[n])
+                _, first, start, second, end = best.pop(k)
+                found.append(Connection(net, first, second, start, end))
+                for other, known in best.items():
+                    best[other] = min(known, closest(groups[k], groups[other]))
+        return found
+
+    def explain(self, connection: Connection) -> str:
+        """Return what lies along an unrouted connection's straight line.
+
+        That is the courtyards of other parts, and for each copper layer the
+        tracks, vias and zones of other nets and track keepouts. It tells
+        whether a direct route on a layer is free or what must move.
+        """
+        start, end = connection.start, connection.end
+        own = {connection.first.partition(".")[0], connection.second.partition(".")[0]}
+        parts = sorted({str(fp.GetReference()) for fp in self._board.GetFootprints()
+                        if str(fp.GetReference()) not in own and segment_meets_box(start, end, self._box(fp))},
+                       key=natural)
+        count = max(2, int(connection.length / SAMPLE_MM) + 1)
+        samples = [self._point(start[0] + (end[0] - start[0]) * i / (count - 1),
+                               start[1] + (end[1] - start[1]) * i / (count - 1)) for i in range(count)]
+        layers = []
+        for name, lid in self._copper.items():
+            nets: set[str] = set()
+            for item in self._board.GetTracks():
+                other = str(item.GetNetname())
+                if other == connection.net:
+                    continue
+                if item.GetClass() == "PCB_VIA":
+                    at = (_mm(item.GetPosition().x), _mm(item.GetPosition().y))
+                    if _distance_to_segment(at, start, end) <= _mm(item.GetWidth(self._kicad.F_Cu)) / 2:
+                        nets.add(f"{other} via")
+                elif item.IsOnLayer(lid) and segments_cross(
+                        (start, end), ((_mm(item.GetStart().x), _mm(item.GetStart().y)),
+                                       (_mm(item.GetEnd().x), _mm(item.GetEnd().y)))):
+                    nets.add(other)
+            for zone in self._board.Zones():
+                if not zone.IsOnLayer(lid):
+                    continue
+                if zone.GetIsRuleArea():
+                    if zone.GetDoNotAllowTracks() and any(zone.Outline().Contains(s) for s in samples):
+                        nets.add("keepout")
+                elif str(zone.GetNetname()) != connection.net:
+                    polygons = zone.GetFilledPolysList(lid)
+                    if polygons.OutlineCount() and any(polygons.Contains(s) for s in samples):
+                        nets.add(f"{zone.GetNetname()} zone")
+            layers.append(f"{name} {'crosses ' + ', '.join(sorted(nets)) if nets else 'clear'}")
+        head = f"crosses {', '.join(parts)}" if parts else "no part in between"
+        return f"{head}; {'; '.join(layers)}"
+
+    def _unrouted_inside(self, blocks: dict[str, list[str]]) -> dict[str, int]:
+        """Return, per block, how many connections between its own pads copper does not make yet."""
+        member = {key: name for name, keys in blocks.items() for key in keys}
+        counts = dict.fromkeys(blocks, 0)
+        for pads in self._islands().values():
+            islands: dict[str, set[int]] = {}
+            for _, fp, _, island in pads:
+                name = member.get(self._key_of(fp))
+                if name is not None:
+                    islands.setdefault(name, set()).add(island)
+            for name, found in islands.items():
+                counts[name] += len(found) - 1
+        return counts
 
     # Checking and saving
 
@@ -672,12 +1027,17 @@ class Layout:
         return found
 
     def save(self, path: str | Path | None = None, refill: bool = True) -> list[str]:
-        """Save the board, print a one-line summary and the problems, and return the problems.
+        """Save the board, print a summary, the problems and the blocks, and return the problems.
 
         ``path`` saves a copy and leaves the loaded file as it was. With
         ``refill``, copper zones are refilled first, so that the saved fills
         and the count of unrouted connections match the new layout. Project
         settings files are not written.
+
+        When the board has blocks, one line per block gives its parts and
+        the connections between its own pads that copper does not make yet,
+        and one line names the parts in no block. When few connections are
+        unrouted, each is listed with what lies between its pads.
         """
         target = Path(path) if path is not None else self.path
         if refill:
@@ -695,4 +1055,16 @@ class Layout:
             print(f"  problem: {problem}")
         if len(found) > SHOWN_PROBLEMS:
             print(f"  and {len(found) - SHOWN_PROBLEMS} more")
+        blocks = self.blocks()
+        if blocks:
+            inside = self._unrouted_inside(blocks)
+            for name, keys in sorted(blocks.items(), key=lambda entry: natural(entry[0])):
+                print(f"  block {name}: parts {len(keys)}, unrouted inside {inside[name]}")
+            loose = sorted((part.key for part in self.parts() if not part.block), key=natural)
+            if loose:
+                print(f"  parts in no block ({len(loose)}): {', '.join(loose)}")
+        if 0 < unrouted <= SHOWN_UNROUTED:
+            for connection in self.unrouted():
+                print(f"  unrouted: {connection.first} to {connection.second} ({connection.net}), "
+                      f"{connection.length:.1f} mm: {self.explain(connection)}")
         return found

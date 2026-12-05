@@ -3,6 +3,7 @@ from collections.abc import Callable
 import contextlib
 import importlib.util
 import io
+from itertools import pairwise
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,8 +14,8 @@ import unittest
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "kicad-pcb/scripts"))
 
-from pcblayout import Layout, cli
-from pcblayout.layout import _with_corners
+from pcblayout import Block, Layout, cli, geometry
+from pcblayout.geometry import with_corners as _with_corners
 from pcblint import kicad_backend
 from pcblint import rules as registry
 from pcblint.model import Board, Config
@@ -249,9 +250,11 @@ class LayoutTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             found = self.layout.save(copy)
         self.assertEqual(found, ["C1 and U1 overlap by 2.19 mm along x and 1.19 mm along y"])
-        self.assertEqual(out.getvalue().splitlines(), [
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[:2], [
             "Saved copy.kicad_pcb: parts 7, tracks 24, vias 4, unrouted connections 3, problems 1",
             "  problem: C1 and U1 overlap by 2.19 mm along x and 1.19 mm along y"])
+        self.assertEqual([line.split(":")[0] for line in lines[2:]], ["  unrouted"] * 3)
         self.assertEqual(self.board.read_bytes(), original)
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["copy.kicad_pcb", FIXTURE.name])
         self.assertEqual(Layout(copy).part("C1").x, 10.0)
@@ -263,7 +266,8 @@ class LayoutTests(unittest.TestCase):
             found = self.layout.save()
         lines = out.getvalue().splitlines()
         self.assertEqual(len(found), 21)
-        self.assertEqual((len(lines), lines[0][-11:], lines[-1]), (22, "problems 21", "  and 1 more"))
+        self.assertEqual((lines[0][-11:], lines[21]), ("problems 21", "  and 1 more"))
+        self.assertTrue(all(line.startswith("  unrouted: ") for line in lines[22:]))
 
     def test_locked_part_moves_only_on_request(self) -> None:
         import pcbnew
@@ -282,6 +286,21 @@ class LayoutTests(unittest.TestCase):
         self.assertTrue(layout.part("U1").locked)
         self.assertEqual(layout.part("U1").x, 10.0)
         Layout(self.board, move_locked=True).place("U1", 1, 1)
+
+    def test_move_locked_can_name_the_parts_that_may_move(self) -> None:
+        import pcbnew
+
+        board = pcbnew.LoadBoard(str(self.board))
+        for ref in ("U1", "C1"):
+            board.FindFootprintByReference(ref).SetLocked(True)
+        pcbnew.SaveBoard(str(self.board), board, True)
+        for allowed in (["U1"], "U1"):
+            layout = Layout(self.board, move_locked=allowed)
+            layout.place("U1", 1, 1)
+            with self.assertRaisesRegex(ValueError, r"C1 is locked.*move_locked=\['C1'\]"):
+                layout.place("C1", 1, 1)
+        with self.assertRaisesRegex(ValueError, "no part 'X9'"):
+            Layout(self.board, move_locked=["X9"])
 
     def test_parts_that_share_a_reference_go_by_their_id(self) -> None:
         import pcbnew
@@ -357,6 +376,207 @@ class LayoutTests(unittest.TestCase):
         for finding in registry.lint(kicad_backend.load_board(self.board), Config()).findings:
             counts[finding.rule] = counts.get(finding.rule, 0) + 1
         self.assertEqual(counts, {"TP001": 1, "MK001": 1, "MH001": 1})
+
+
+class FrameMathTests(unittest.TestCase):
+    def test_a_turned_frame_turns_points_counter_clockwise_on_screen(self) -> None:
+        self.assertEqual(geometry.to_board((10.0, 5.0), 90, (2.0, 0.0)), (10.0, 3.0))
+        self.assertEqual(geometry.to_board((10.0, 5.0), 180, (2.0, 1.0)), (8.0, 4.0))
+        for rotation in (0.0, 30.0, 90.0, 215.0):
+            board = geometry.to_board((3.0, -2.0), rotation, (1.25, -3.5))
+            back = geometry.to_frame((3.0, -2.0), rotation, board)
+            self.assertAlmostEqual(back[0], 1.25, places=5)
+            self.assertAlmostEqual(back[1], -3.5, places=5)
+
+    def test_frame_directions_turn_with_the_frame(self) -> None:
+        self.assertEqual(geometry.turned_direction("right", 90), "up")
+        self.assertEqual(geometry.turned_direction("down", 180), "up")
+        self.assertEqual(geometry.turned_direction("left", -90), "up")
+        with self.assertRaisesRegex(ValueError, "multiple of 90 degrees"):
+            geometry.turned_direction("right", 30)
+
+    def test_segment_tests_find_boxes_and_crossings(self) -> None:
+        self.assertTrue(geometry.segment_meets_box((0, 0), (10, 10), (4, 4, 5, 5)))
+        self.assertFalse(geometry.segment_meets_box((0, 0), (10, 0), (4, 1, 5, 2)))
+        self.assertTrue(geometry.segment_meets_box((4.5, -1), (4.5, 1), (4, 0, 5, 3)))
+        self.assertTrue(geometry.segments_cross(((0, 0), (2, 2)), ((0, 2), (2, 0))))
+        self.assertFalse(geometry.segments_cross(((0, 0), (2, 0)), ((0, 1), (2, 1))))
+
+
+@unittest.skipUnless(HAS_PCBNEW, "needs the pcbnew module of KiCad's bundled Python")
+class BlockTests(unittest.TestCase):
+    """Blocks and frames on copies of the fixture board: U1 with C1 and C2 on its supply pins."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.board = self.folder / FIXTURE.name
+        shutil.copy2(FIXTURE, self.board)
+
+    def save(self, layout: Layout) -> list[str]:
+        """Save a layout and return the lines it printed."""
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            layout.save()
+        return out.getvalue().splitlines()
+
+    def build(self, rotation: float) -> tuple[Layout, Block, list[str]]:
+        """Place and route U1, C1 and C2 as one block, turned by ``rotation``, and save it."""
+        layout = Layout(self.board)
+        layout.clear_tracks()
+        ic = layout.block("ic", "U1", 20, 22, rotation=rotation)
+        ic.place("C1", -1.5, 2.0, rotation=270)
+        ic.beside("C2", "U1.4", "right")
+        ic.track("U1.1", "C1.1", width=0.3)
+        ic.track("U1.4", "C2.1", width=0.3)
+        ic.track("U1.1", (-1.5, -1.5), (1.5, -1.5), "U1.4", width=0.3)
+        for pad, direction in (("U1.2", "down"), ("C1.2", "down"), ("C2.2", "right")):
+            spot = ic.near(pad, direction, 1.2)
+            ic.track(pad, spot)
+            ic.via(spot, net="GND")
+        return layout, ic, self.save(layout)
+
+    def test_block_coordinates_are_the_anchors_own(self) -> None:
+        layout = Layout(self.board)
+        ic = layout.block("ic", "U1", 20, 22, rotation=90)
+        _, offsets = layout.own_frame("U1")
+        for pad, (own_x, own_y) in zip(layout.pads("U1"), offsets):
+            at = ic.at(pad.name)
+            self.assertAlmostEqual(at[0], own_x, places=6)
+            self.assertAlmostEqual(at[1], own_y, places=6)
+        self.assertEqual(ic.pose(), (20.0, 22.0, 90.0))
+        ic.place("R3", 2, 0)
+        self.assertEqual((layout.part("R3").x, layout.part("R3").y, layout.part("R3").rotation), (20.0, 20.0, 90.0))
+
+    def test_turning_the_anchor_turns_the_whole_block_and_keeps_it_routed(self) -> None:
+        arrangements = []
+        for rotation in (0, 90, 180, 270):
+            layout, ic, lines = self.build(rotation)
+            with self.subTest(rotation=rotation):
+                self.assertIn("  block ic: parts 3, unrouted inside 0", lines)
+                self.assertIn("  parts in no block (4): R1, R2, R3, TP1", lines)
+                self.assertEqual(layout.part("C1").rotation, (270 + rotation) % 360)
+            arrangements.append([tuple(round(v, 4) for v in ic.at(pad))
+                                 for pad in ("C1.1", "C1.2", "C2.1", "C2.2")])
+        self.assertEqual(arrangements[1:], arrangements[:1] * 3)
+
+    def test_blocks_are_kicad_groups_that_outlive_the_script(self) -> None:
+        layout = Layout(self.board)
+        layout.block("ic", "U1").add("C1", "C2")
+        self.assertIn("  block ic: parts 3, unrouted inside 0", self.save(layout))
+        again = Layout(self.board)
+        self.assertEqual(again.blocks(), {"ic": ["C1", "C2", "U1"]})
+        self.assertEqual(again.part("C1").block, "ic")
+        ic = again.block("ic", "U1")
+        self.assertEqual(ic.parts(), ["U1", "C1", "C2"])
+        ic.remove("C2")
+        self.assertEqual(ic.parts(), ["U1", "C1"])
+        again.block("caps", "C2").add("C1")
+        self.assertEqual(again.blocks(), {"ic": ["U1"], "caps": ["C1", "C2"]})
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main([str(self.board)]), 0)
+        self.assertIn("block", out.getvalue().splitlines()[3])
+
+    def test_block_refuses_what_would_confuse_it(self) -> None:
+        layout = Layout(self.board)
+        ic = layout.block("ic", "U1")
+        ic.add("C1")
+        refused: list[tuple[Callable[[], object], str]] = [
+            (lambda: layout.block("other", "R1").add("C1"), "C1 is already in block 'ic'"),
+            (lambda: ic.place("U1", 0, 0), "U1 is the anchor of block 'ic'"),
+            (lambda: layout.block("ic", "R2"), "block 'ic' already has the anchor U1"),
+            (lambda: layout.block(" ", "U1"), "a block needs a name"),
+            (lambda: layout.block("x", "R3", 5), "give both x and y"),
+            (lambda: ic.remove("U1"), "anchor of block 'ic' and stays in it"),
+            (lambda: ic.remove("R3"), "R3 is not in block 'ic'"),
+            (lambda: layout.frame(0, 0, 30).beside("C2", "U1.4", "right"), "multiple of 90 degrees")]
+        for call, message in refused:
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                call()
+        layout.place("R3", 30, 18, side="back")
+        with self.assertRaisesRegex(ValueError, "R3 is on the back"):
+            layout.block("r", "R3")
+
+    def test_frame_measures_from_its_origin_and_bends_along_its_axes(self) -> None:
+        import pcbnew
+
+        layout = Layout(self.board)
+        layout.clear_tracks()
+        corner = layout.frame(10, 5, rotation=90)
+        corner.place("R3", 2, 0)
+        self.assertEqual((layout.part("R3").x, layout.part("R3").y, layout.part("R3").rotation), (10.0, 3.0, 90.0))
+        self.assertEqual(corner.near("R3.1", "right", 1.0), (corner.at("R3.1")[0] + 1.0, corner.at("R3.1")[1]))
+        turned = layout.frame(0, 0, rotation=30)
+        turned.track((5, 5), (8, 6), net="SIG", bend="straight")
+        corner.line((0, 0), (1, 0))
+        self.save(layout)
+        board = pcbnew.LoadBoard(str(self.board))
+        ends = sorted((round(t.GetStart().x / 1e6, 4), round(t.GetStart().y / 1e6, 4), round(t.GetEnd().x / 1e6, 4),
+                       round(t.GetEnd().y / 1e6, 4)) for t in board.GetTracks())
+        corners = [turned.to_board(p) for p in [(5.0, 5.0), (7.0, 5.0), (8.0, 6.0)]]
+        self.assertEqual(ends, sorted((round(a[0], 4), round(a[1], 4), round(b[0], 4), round(b[1], 4))
+                                      for a, b in pairwise(corners)))
+        lines = [(s.GetStart().x / 1e6, s.GetStart().y / 1e6, s.GetEnd().x / 1e6, s.GetEnd().y / 1e6)
+                 for s in board.GetDrawings() if s.GetClass() == "PCB_SHAPE" and s.GetLayerName() == "F.Silkscreen"]
+        self.assertEqual(lines, [(10.0, 5.0, 10.0, 4.0)])
+
+    def test_via_zone_pad_and_designator_settings_reach_the_board(self) -> None:
+        import pcbnew
+
+        layout = Layout(self.board)
+        layout.via((5, 25), net="GND", tenting="front", filled=True, capped=True)
+        layout.zone("+3V3", "F.Cu", [(2, 20), (6, 20), (6, 24), (2, 24)], name="rail", pads="solid",
+                    min_width=0.15, thermal_gap=0.3, spoke_width=0.25, remove_islands=False)
+        layout.pad_connection("R3.2", "thermal", spoke_width=0.2, gap=0.25)
+        layout.designator("C1", 8.5, 14.0, size=0.8, rotation=0)
+        layout.designator("R1", visible=False)
+        layout.text("BOLD", 20, 25, bold=True)
+        layout.line((1, 1), (5, 1), (5, 3))
+        refused: list[tuple[Callable[[], object], str]] = [
+            (lambda: layout.via((5, 25), net="GND", tenting="top"), "unknown tenting 'top'"),
+            (lambda: layout.zone("GND", "F.Cu", [(0, 0), (1, 0), (1, 1)], pads="full"), "unknown pad connection"),
+            (lambda: layout.designator("C1", 1), "give both x and y"),
+            (lambda: layout.line((1, 1)), "at least two points")]
+        for call, message in refused:
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                call()
+        self.save(layout)
+        board = pcbnew.LoadBoard(str(self.board))
+        via = next(v for v in board.GetTracks() if v.GetClass() == "PCB_VIA" and v.GetPosition().x == 5_000_000)
+        self.assertEqual((via.GetFrontTentingMode(), via.GetBackTentingMode(), via.GetFillingMode(),
+                          via.GetCappingMode()),
+                         (pcbnew.TENTING_MODE_TENTED, pcbnew.TENTING_MODE_NOT_TENTED, pcbnew.FILLING_MODE_FILLED,
+                          pcbnew.CAPPING_MODE_CAPPED))
+        zone = next(z for z in board.Zones() if z.GetZoneName() == "rail")
+        self.assertEqual((zone.GetPadConnection(), zone.GetMinThickness(), zone.GetThermalReliefGap(),
+                          zone.GetThermalReliefSpokeWidth(), zone.GetIslandRemovalMode()),
+                         (pcbnew.ZONE_CONNECTION_FULL, 150_000, 300_000, 250_000, pcbnew.ISLAND_REMOVAL_MODE_NEVER))
+        pad = board.FindFootprintByReference("R3").Pads()[1]
+        self.assertEqual((pad.GetLocalZoneConnection(), pad.GetLocalThermalSpokeWidthOverride(),
+                          pad.GetLocalThermalGapOverride()), (pcbnew.ZONE_CONNECTION_THERMAL, 200_000, 250_000))
+        label = board.FindFootprintByReference("C1").Reference()
+        self.assertEqual((label.GetTextPos().x, label.GetTextPos().y, label.GetTextHeight(), label.GetTextAngleDegrees()),
+                         (8_500_000, 14_000_000, 800_000, 0.0))
+        self.assertFalse(board.FindFootprintByReference("R1").Reference().IsVisible())
+        self.assertTrue(next(t for t in board.GetDrawings() if t.GetClass() == "PCB_TEXT").IsBold())
+        self.assertEqual(Layout(self.board).clear_lines(), 2)
+
+    def test_unrouted_connections_say_what_lies_between_their_pads(self) -> None:
+        layout = Layout(self.board)
+        connections = layout.unrouted()
+        self.assertEqual([(c.net, c.first, c.second, round(c.length, 2)) for c in connections],
+                         [("GND", "C2.2", "R3.2", 19.06)])
+        self.assertEqual(layout.explain(connections[0]), "no part in between; F.Cu crosses TEST; B.Cu clear")
+        self.assertEqual(self.save(layout)[-1],
+                         "  unrouted: C2.2 to R3.2 (GND), 19.1 mm: no part in between; F.Cu crosses TEST; B.Cu clear")
+        layout.place("R2", 21, 17.3)
+        self.assertEqual(layout.explain(connections[0]).split(";")[0], "crosses R2")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main([str(self.board), "--unrouted"]), 0)
+        self.assertEqual(out.getvalue().splitlines()[0], "Unrouted connections: 1")
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(cli.main([str(self.board), "--unrouted", "--block", "ic"]), 2)
+        self.assertIn("no block 'ic'", err.getvalue())
 
 
 if __name__ == "__main__":

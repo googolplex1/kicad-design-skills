@@ -60,16 +60,22 @@ write the script lines instead:
 ```python
 layout = Layout("board.kicad_pcb")
 layout.at_edge("J1", "left", along=20, facing="down")  # connector, opening outwards
-layout.beside("C1", "U1.3")                            # capacitor at its pin, facing it
+ic = layout.block("ic", "U1", 30, 25, rotation=90)     # block around its anchor part
+ic.beside("C1", "U1.3")                                # capacitor at its pin, facing it
+ic.place("R4", 3.0, -2.0)                              # in U1's own coordinates
 layout.save()                                          # prints overlaps and their size
 ```
 
 - Write the placement script in the first minutes and run it. A rough
   placement on the board can be measured; a careful one in your head cannot.
+- Make each functional block a block around its anchor part, and give its
+  parts and copper positions in the anchor's own coordinates. Moving or
+  turning the block is then one edit.
 - Never work out where a pad is or what a rotation does. Name the pad, as in
   `U1.7`, and let the helper put parts beside pads, at edges and in rows.
-- Never check a collision or a clearance by reasoning. Run the script, read
-  the problems it prints, and run the check command.
+- Never check a collision, a clearance or a missing connection by reasoning.
+  Run the script, read the problems and unrouted connections it prints, and
+  run the check command.
 - Add one functional block at a time: write its lines, run, check, go on.
 - Keep each decision in the script with its reason. The script survives a
   lost context; a plan in your head does not.

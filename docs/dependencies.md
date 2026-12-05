@@ -42,7 +42,7 @@ self-contained installer for reproducing the development environment.
 
 ## Observed tool behavior
 
-These were seen in one environment from 2026-12-02 to 2026-12-04: Windows,
+These were seen in one environment from 2026-12-02 to 2026-12-05: Windows,
 KiCad 10.0.7 and the `mash/kicad-skills` revision named above. They are recorded so that they can be
 rechecked. They are not rules for the skills, and another version or host may
 behave differently.
@@ -69,6 +69,12 @@ behave differently.
 | Without an annotated schematic, `kicad-cli pcb drc --schematic-parity` printed "Failed to fetch schematic netlist for parity tests", reported no parity issues and exited with 0. | The full check reads the console output and reports parity as not checked. |
 | With `--severity-all`, the JSON report included excluded violations, marked `"excluded": true` with their `"comment"`. | The full check lists exclusions apart from failing violations. |
 | A canary rule with an `assertion` constraint on footprints fired on a board without tracks or vias. A canary on via diameter needs a via. | The automated canary uses the assertion. |
+| A named `PCB_GROUP` was saved and loaded with its footprints. After loading, a footprint's `GetParentGroup()` returned an `EDA_GROUP` whose `GetName()` and `RemoveItem()` worked. | The layout helper stores blocks as named groups. |
+| `GetConnectivity().GetConnectedItems(pad)` returned the pad's whole copper island, through tracks, vias and filled zones. `GetConnectedPads(pad)` returned an empty list for a pad joined to another by a track, and `GetRatsnestForNet()` returned an object without methods. | The layout helper finds unrouted connections from the islands that `GetConnectedItems` returns. |
+| `PAD.SetLocalThermalGapOverride()` refused an integer, because the binding cannot build its `std::optional<int>` argument. `SetThermalGap()` with an integer set the same override. A benchmark agent dropped its gap setting after the same error. | `pad_connection()` sets the gap through `SetThermalGap()`. |
+| A footprint's reference text angle is an angle on the board, and it turns with later rotations of the footprint. | `designator()` is called after placing the part. |
+| Not KiCad: when `route.py` imported `place.py`, an edit to `place.py` that kept its size and came within the same second as the cached `.pyc` was not recompiled. The cache records the source time in whole seconds and the source size. | The layout scripts reference says to run such scripts with `python -B`. |
+
 ## Platform boundaries
 
 Use the host's supported shell and discover tools rather than hardcoding an

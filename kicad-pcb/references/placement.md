@@ -20,7 +20,10 @@ review that measures the arrangement instead of judging a screenshot.
 3. **Anchor part.** In each block, place the part with the most connections
    first, such as the MCU, converter IC or ADC. Rotate it so that each
    interface's pins face the block or connector they serve. Work from the
-   footprint's pad order, not from the symbol's pin arrangement.
+   footprint's pad order, not from the symbol's pin arrangement. In a layout
+   script, the anchor opens the block, as in `layout.block("mcu", "U1", x, y,
+   rotation=90)`, and the block's other parts are placed in its coordinates;
+   see [Blocks](layout-scripts.md#blocks).
 4. **Pin-owned parts.** Place the parts that serve one specific pin before any
    other passive. See the table below.
 5. **Signal chains.** Place the parts of a chain along one flow axis, in the

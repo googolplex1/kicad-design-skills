@@ -5,6 +5,7 @@ Terms with a settled meaning in these skills.
 | Term | Meaning |
 | --- | --- |
 | Anchor part | The part placed first in a functional block, usually the one with the most connections, such as an MCU or converter IC. The block is arranged around it. |
+| Block | A functional block as the layout helper records it: a named KiCad group of parts around an anchor part. A layout script places and routes the block's parts in the anchor's own coordinates, as the anchor lies at rotation 0, so moving or turning the anchor moves or turns the whole block. |
 | Canary rule | A custom DRC rule that always produces a violation. If it does not appear in the report, KiCad did not load the rule file. |
 | Default severity | The severity a PCB linter rule reports unless the project's config sets another in `[severity]`. A rule defaults to warning when at least 80 % of its labelled corpus findings were real or style, and to info otherwise. |
 | Finding | One reported issue from DRC or the PCB linter. It has a rule code, a location and a message. |
@@ -12,6 +13,7 @@ Terms with a settled meaning in these skills.
 | Layout script | A short Python script that builds a placement or a routing through the layout helper. It is the record of that layout: to change the layout, edit the script and run it again. |
 | Lint exception | A recorded reason that suppresses a PCB linter finding, like `# noqa` in code: a `pcblint` field on the part, an `[[ignore]]` entry or a disabled rule in the project's linter config. |
 | Floorplan | The assignment of functional blocks to board regions before individual parts are placed. |
+| Frame | A set of coordinates in a layout script measured from a point and turned by a rotation. A block is a frame measured from its anchor part. |
 | Full check | `pcb_check.py --full`: the PCB linter, KiCad's DRC with schematic parity beside it, and a canary check that the custom rule file loads. Run at the end of a stage, with `--strict`, and at milestones. |
 | Hot loop | The current loop in a switching converter that carries switched current, such as the input capacitor and both switches of a buck converter. |
 | Pin-owned part | A part that serves one specific pin, such as a decoupling capacitor, feedback divider, crystal, series resistor or ESD diode. It belongs next to that pin. |

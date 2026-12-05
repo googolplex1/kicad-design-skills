@@ -1,14 +1,13 @@
-"""Print the tables a layout script is written from: parts, nets and pads. Read-only."""
+"""Print the tables a layout script is written from: parts, nets, pads and unrouted connections. Read-only."""
 
 from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
 from pathlib import Path
-import re
 import sys
 
-from .layout import Layout
+from .layout import Layout, natural
 
 
 def _table(rows: Sequence[Sequence[str]]) -> str:
@@ -17,23 +16,23 @@ def _table(rows: Sequence[Sequence[str]]) -> str:
     return "\n".join("  ".join(cell.ljust(width) for cell, width in zip(row, widths)).rstrip() for row in rows)
 
 
-def _natural(key: str) -> tuple[str, int, str]:
-    """Return a sort key that puts C2 before C10."""
-    match = re.match(r"(\D*)(\d*)", key)
-    assert match is not None
-    return (match[1], int(match[2] or 0), key)
-
-
 def overview(layout: Layout) -> str:
-    """Return the board's size and layers, the parts table and the nets table."""
+    """Return the board's size and layers, the parts table and the nets table.
+
+    The parts table has a block column when the board has blocks.
+    """
     box = layout.board_box()
     size = "no outline yet" if box is None else (
         f"outline {box[2] - box[0]:.2f} x {box[3] - box[1]:.2f} mm from ({box[0]:.2f}, {box[1]:.2f})")
     text = f"Board: {size}; copper layers {', '.join(layout.copper_layers)}\n\n"
-    parts = [("part", "value", "footprint", "side", "x", "y", "rotation", "width", "height", "pads")]
-    for part in sorted(layout.parts(), key=lambda part: _natural(part.key)):
+    found = sorted(layout.parts(), key=lambda part: natural(part.key))
+    blocks = any(part.block for part in found)
+    parts = [("part", "value", "footprint", "side", "x", "y", "rotation", "width", "height", "pads")
+             + (("block",) if blocks else ())]
+    for part in found:
         parts.append((part.key, part.value, part.footprint, part.side, f"{part.x:.2f}", f"{part.y:.2f}",
-                      f"{part.rotation:g}", f"{part.width:.2f}", f"{part.height:.2f}", str(part.pads)))
+                      f"{part.rotation:g}", f"{part.width:.2f}", f"{part.height:.2f}", str(part.pads))
+                     + ((part.block or "-",) if blocks else ()))
     nets = [(net, " ".join(pads)) for net, pads in sorted(layout.nets().items())]
     text += "Parts: origin, rotation and courtyard size in mm\n" + _table(parts)
     if nets:
@@ -60,6 +59,24 @@ def pads(layout: Layout, keys: Sequence[str]) -> str:
     return "\n\n".join(blocks)
 
 
+def unrouted(layout: Layout, block: str | None) -> str:
+    """Return the unrouted connections, each with what lies between its pads.
+
+    With ``block``, only connections with a pad on one of the block's parts.
+    The zone fills are those saved in the file.
+    """
+    connections = layout.unrouted()
+    if block is not None:
+        members = layout.blocks().get(block)
+        if members is None:
+            raise ValueError(f"no block {block!r} on the board; its blocks are {', '.join(layout.blocks()) or 'none'}")
+        refs = {layout.part(key).ref for key in members}
+        connections = [c for c in connections if {c.first.partition(".")[0], c.second.partition(".")[0]} & refs]
+    lines = [f"Unrouted connections: {len(connections)}" + (f" with a pad in block {block}" if block else "")]
+    lines += [f"{c.first} to {c.second} ({c.net}), {c.length:.1f} mm: {layout.explain(c)}" for c in connections]
+    return "\n".join(lines)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Run the command line. Exit 0: printed; 2: invalid input or no usable ``pcbnew``."""
     parser = argparse.ArgumentParser(
@@ -68,10 +85,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                     "With parts: their pads. The board is never written.")
     parser.add_argument("board", type=Path, help="the .kicad_pcb file")
     parser.add_argument("parts", nargs="*", help="references of the parts whose pads to print, such as U1 C3")
+    parser.add_argument("--unrouted", action="store_true",
+                        help="list the unrouted connections and what lies between their pads on each copper layer")
+    parser.add_argument("--block", help="with --unrouted, only connections that reach this block")
     args = parser.parse_args(argv)
     try:
         layout = Layout(args.board)
-        print(pads(layout, args.parts) if args.parts else overview(layout))
+        if args.unrouted:
+            print(unrouted(layout, args.block))
+        else:
+            print(pads(layout, args.parts) if args.parts else overview(layout))
     except ImportError:
         print("pcb_layout.py needs the pcbnew module; run it with KiCad's bundled Python", file=sys.stderr)
         return 2
