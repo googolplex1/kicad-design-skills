@@ -116,10 +116,12 @@ def load_board(path: Path, refill: bool = True) -> Board:
         fields = {str(f.GetName()).lower(): str(f.GetText()) for f in fp.GetFields()}
         label = fp.Reference()
         text = Text(str(label.GetLayerName()), bool(label.IsVisible()), _rect(label.GetEffectiveTextShape().BBox()))
+        group = fp.GetParentGroup()
         footprints.append(Footprint(
             ref, str(fp.GetFPID().GetLibItemName()), _mm(fp.GetPosition().x), _mm(fp.GetPosition().y),
             float(fp.GetOrientationDegrees()) % 360, side, str(fp.GetSheetname()), _rect(box), tuple(pads),
             str(fp.GetValue()), text, not fp.IsExcludedFromBOM(), fields.get("pcblint", ""),
+            str(group.GetName()) if group is not None else "",
         ))
 
     tracks, vias = [], []

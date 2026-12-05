@@ -126,15 +126,22 @@ def suppressed_text(result: LintResult) -> str:
     return f"; suppressed {', '.join(parts)}" if parts else ""
 
 
-def metric_lines(metrics: dict[str, Any], per_sheet: bool) -> list[str]:
-    """Return the ratsnest totals and unrouted count, and the numbers for each sheet when ``per_sheet`` is set."""
+def metric_lines(metrics: dict[str, Any], per_group: bool) -> list[str]:
+    """Return the ratsnest totals and unrouted count, and with ``per_group`` the numbers for each group.
+
+    The groups are the board's blocks when it has any, and its schematic
+    sheets otherwise.
+    """
     unrouted = metrics.get("unrouted_connections")
     lines = [(f"Ratsnest: {metrics['ratsnest_edges']} lines, {metrics['ratsnest_length_mm']} mm, "
               f"{metrics['ratsnest_crossings']} crossings"
               + (f"; {count(unrouted, 'connection')} unrouted" if unrouted is not None else ""))]
-    if per_sheet:
-        for sheet, entry in metrics["per_sheet"].items():
-            lines.append(f"  {sheet}: {entry['edges']} lines, {entry['length_mm']} mm, {entry['crossings']} crossings")
+    if per_group:
+        groups = metrics.get("per_block") or metrics["per_sheet"]
+        prefix = "block " if metrics.get("per_block") else ""
+        for name, entry in groups.items():
+            lines.append(f"  {prefix if not name.startswith('(') else ''}{name}: {entry['edges']} lines, "
+                         f"{entry['length_mm']} mm, {entry['crossings']} crossings")
     return lines
 
 
@@ -188,7 +195,7 @@ def format_text(outcome: Outcome, chosen: frozenset[str] | None, show_all: bool)
         shown = f"first {FIXED_LIMIT} of {len(fixed)}" if len(fixed) > FIXED_LIMIT else str(len(fixed))
         lines.append(f"Fixed ({shown}):")
         lines += [f"  {k[0]} {', '.join(k[1:])} at ({x:.2f}, {y:.2f})" for k, (x, y) in fixed[:FIXED_LIMIT]]
-    lines += metric_lines(outcome.metrics, per_sheet=show_all or outcome.stage == "placement")
+    lines += metric_lines(outcome.metrics, per_group=show_all or outcome.stage == "placement")
     if outcome.strict:
         warnings = len(outcome.warnings)
         lines.append(f"Strict check of the {outcome.stage} stage: " + (

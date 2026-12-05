@@ -185,6 +185,23 @@ class PlacementTests(unittest.TestCase):
         metrics = placement.placement_metrics(board, self.config)
         self.assertEqual(metrics["ratsnest_crossings"], 1)
         self.assertEqual(metrics["ratsnest_edges"], 2)
+        self.assertEqual(metrics["per_block"], {})
+
+    def test_metrics_are_counted_per_block_when_the_board_has_blocks(self) -> None:
+        def grouped(ref: str, x: float, y: float, nets: tuple[str, str], block: str) -> Footprint:
+            return replace(part(ref, x, y, nets, pitch=4), block=block)
+
+        board = Board((grouped("R1", 0, 0, ("N1", "N2"), "in"), grouped("R2", 0, 4, ("N2", "N1"), "in"),
+                       grouped("R3", 10, 0, ("N1", "N3"), "")))
+        metrics = placement.placement_metrics(board, self.config)
+        self.assertEqual(metrics["per_block"], {
+            "(between blocks)": {"edges": 1, "length_mm": 7.2, "crossings": 0},
+            "in": {"edges": 2, "length_mm": 11.3, "crossings": 1}})
+        self.assertEqual(report.metric_lines(metrics, per_group=True)[1:], [
+            "  (between blocks): 1 lines, 7.2 mm, 0 crossings", "  block in: 2 lines, 11.3 mm, 1 crossings"])
+        no_blocks = placement.placement_metrics(Board(tuple(replace(fp, block="") for fp in board.footprints)),
+                                                self.config)
+        self.assertEqual(report.metric_lines(no_blocks, per_group=True)[1:], ["  /: 3 lines, 18.5 mm, 1 crossings"])
 
 
 class RoutingTests(unittest.TestCase):

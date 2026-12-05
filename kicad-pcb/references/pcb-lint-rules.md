@@ -52,8 +52,12 @@ easily a person can review, assemble and debug the board. Linter findings
 concern the lint exceptions themselves.
 
 The ratsnest numbers count lines, total length and crossings, in total and,
-at the placement stage or with `--all`, for each sheet. Compare them before
-and after a placement change. Ground nets,
+at the placement stage or with `--all`, for each block, or for each sheet
+on a board without blocks. A block is a named KiCad group, as the
+[layout helper](layout-scripts.md#blocks) stores it. A line counts for a
+block when both its parts are in it, and for `(between blocks)` otherwise.
+The JSON report has both, as `per_block` and `per_sheet`. Compare them
+before and after a placement change. Ground nets,
 nets with copper zones and nets with many pads are left out, as KiCad mostly
 hides their ratsnest once zones are filled.
 
@@ -148,7 +152,7 @@ inspection step. Statements without a measurable form stay with inspection.
 | ESD protection is the first part on a connector net | [Placement](placement.md#pin-owned-parts) | PL005 |
 | Series parts, pull-ups and straps sit at the pin they serve | [Placement](placement.md#pin-owned-parts) | PL004 for parts far from all connections; inspection for which end |
 | Parts of one type share one rotation and align exactly | [Placement review](placement.md#placement-review) | PL002, PL003 |
-| Groups are compact and do not cross each other | [Placement review](placement.md#placement-review) | Ratsnest metrics per sheet; inspection |
+| Groups are compact and do not cross each other | [Placement review](placement.md#placement-review) | Ratsnest metrics per block or sheet; inspection |
 | Signal chains progress along one flow axis | [Placement review](placement.md#placement-review) | Inspection |
 | Switching converter hot loop is small, on one layer, with no via | [Placement](placement.md#pin-owned-parts) | Inspection |
 | Current-sense resistors use Kelvin traces | [Placement](placement.md#pin-owned-parts) | Inspection |

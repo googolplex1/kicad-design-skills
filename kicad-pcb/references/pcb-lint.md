@@ -74,7 +74,7 @@ with KiCad. On Windows:
 | `--stage placement` | Run the rules of one [stage](#stages): `placement`, `routing` (the default) or `release` |
 | `--strict` | Fail on every warning, not only on new ones |
 | `--select PL001,readability` | Show every finding of these rule codes or categories |
-| `--all` | Show every finding, and the ratsnest numbers for each sheet |
+| `--all` | Show every finding, and the ratsnest numbers for each block, or each sheet without blocks |
 | `--format json` | Machine-readable summary, findings with their categories and status, and metrics |
 | `--state FILE` | Keep the stored set in this file instead of the user's cache folder |
 | `--no-state` | Report every finding, without a stored set |
@@ -102,7 +102,7 @@ The stage says how far the board is, and so which rules can judge it.
 
 | Stage | Runs | Zones |
 | --- | --- | --- |
-| `placement` | Placement, marking, test-point and mounting rules (PL, MK, TP, MH, LN), and the ratsnest numbers for each sheet | Not refilled, which keeps the run short |
+| `placement` | Placement, marking, test-point and mounting rules (PL, MK, TP, MH, LN), and the ratsnest numbers for each block or sheet | Not refilled, which keeps the run short |
 | `routing` | Every rule | Refilled in memory |
 | `release` | Every rule, with `--strict` | Refilled in memory |
 

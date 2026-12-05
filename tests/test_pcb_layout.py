@@ -16,7 +16,7 @@ sys.path.insert(0, str(root / "kicad-pcb/scripts"))
 
 from pcblayout import Block, Layout, cli, geometry
 from pcblayout.geometry import with_corners as _with_corners
-from pcblint import kicad_backend
+from pcblint import kicad_backend, placement
 from pcblint import rules as registry
 from pcblint.model import Board, Config
 
@@ -464,6 +464,9 @@ class BlockTests(unittest.TestCase):
         layout = Layout(self.board)
         layout.block("ic", "U1").add("C1", "C2")
         self.assertIn("  block ic: parts 3, unrouted inside 0", self.save(layout))
+        linted = kicad_backend.load_board(self.board)
+        self.assertEqual({fp.ref: fp.block for fp in linted.footprints if fp.block}, {"U1": "ic", "C1": "ic", "C2": "ic"})
+        self.assertIn("ic", placement.placement_metrics(linted, Config())["per_block"])
         again = Layout(self.board)
         self.assertEqual(again.blocks(), {"ic": ["C1", "C2", "U1"]})
         self.assertEqual(again.part("C1").block, "ic")

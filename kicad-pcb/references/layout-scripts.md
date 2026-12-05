@@ -151,8 +151,8 @@ buck.via(buck.near("C11.2", "down", 0.96), net="GND")
 - Parts placed through a block join it. `add(parts)` takes in parts placed
   otherwise, such as a connector placed with `at_edge`, and `remove(parts)`
   lets them go. A part belongs to one block.
-- The group stays on the board after the script ends, and KiCad's editor
-  moves the group as one.
+- The group stays on the board after the script ends. The linter reports
+  its ratsnest per block, and KiCad's editor moves the group as one.
 - The group holds parts only. Re-run `route.py` after moving a block in the
   editor; its copper is drawn from the script.
 

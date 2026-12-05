@@ -52,6 +52,8 @@ class Footprint:
     ``in_bom`` is False for logos, net ties, mounting holes and other items
     excluded from the bill of materials. ``lint_exception`` holds the text of
     the footprint's ``pcblint`` field, such as ``"MK002: crowded group"``.
+    ``block`` is the name of the KiCad group that holds the footprint, as
+    the layout helper's blocks are stored, or empty.
     """
 
     ref: str
@@ -67,6 +69,7 @@ class Footprint:
     ref_text: Text | None = None
     in_bom: bool = True
     lint_exception: str = ""
+    block: str = ""
 
 
 @dataclass(frozen=True)

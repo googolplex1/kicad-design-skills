@@ -404,27 +404,37 @@ def ratsnest(board: Board, config: Config) -> list[tuple[str, Footprint, Pad, Fo
 
 
 def placement_metrics(board: Board, config: Config) -> dict[str, Any]:
-    """Return ratsnest length and crossing counts, overall and per sheet, and the unrouted count."""
+    """Return ratsnest length and crossing counts, overall, per sheet and per block, and the unrouted count.
+
+    A line counts for a sheet or block when both of its parts are in it,
+    and for ``(between sheets)`` or ``(between blocks)`` otherwise. A
+    crossing counts for the group of the first of its two lines. Blocks
+    are KiCad groups; ``per_block`` is empty on a board without them.
+    """
     edges = ratsnest(board, config)
     segs = [(e[2].x, e[2].y, e[4].x, e[4].y) for e in edges]
-    sheet_of = [(e[1].sheet or "(no sheet)") if e[1].sheet == e[3].sheet else "(between sheets)" for e in edges]
-    per_sheet: dict[str, dict[str, float]] = {}
-    for sheet, seg in zip(sheet_of, segs):
-        entry = per_sheet.setdefault(sheet, {"edges": 0, "length_mm": 0.0, "crossings": 0})
-        entry["edges"] += 1
-        entry["length_mm"] += distance(*seg)
-    crossings = 0
-    for i, a in enumerate(segs):
-        for j in range(i + 1, len(segs)):
-            if edges[i][0] != edges[j][0] and segments_cross(a, segs[j]):
-                crossings += 1
-                per_sheet[sheet_of[i]]["crossings"] += 1
-    for entry in per_sheet.values():
-        entry["length_mm"] = round(entry["length_mm"], 1)
+    crossed = [(i, j) for i, a in enumerate(segs) for j in range(i + 1, len(segs))
+               if edges[i][0] != edges[j][0] and segments_cross(a, segs[j])]
+
+    def grouped(label: list[str]) -> dict[str, dict[str, float]]:
+        groups: dict[str, dict[str, float]] = {}
+        for name, seg in zip(label, segs):
+            entry = groups.setdefault(name, {"edges": 0, "length_mm": 0.0, "crossings": 0})
+            entry["edges"] += 1
+            entry["length_mm"] += distance(*seg)
+        for i, _ in crossed:
+            groups[label[i]]["crossings"] += 1
+        for entry in groups.values():
+            entry["length_mm"] = round(entry["length_mm"], 1)
+        return dict(sorted(groups.items()))
+
+    sheets = [(e[1].sheet or "(no sheet)") if e[1].sheet == e[3].sheet else "(between sheets)" for e in edges]
+    blocks = [(e[1].block or "(no block)") if e[1].block == e[3].block else "(between blocks)" for e in edges]
     return {
         "ratsnest_edges": len(edges),
         "ratsnest_length_mm": round(sum(distance(*s) for s in segs), 1),
-        "ratsnest_crossings": crossings,
+        "ratsnest_crossings": len(crossed),
         "unrouted_connections": board.unrouted,
-        "per_sheet": dict(sorted(per_sheet.items())),
+        "per_sheet": grouped(sheets),
+        "per_block": grouped(blocks) if any(fp.block for fp in board.footprints) else {},
     }
