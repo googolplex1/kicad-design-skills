@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Print the parts, nets and pads of a KiCad PCB, as the starting point for a layout script.
 
 Run it with KiCad's bundled Python, which provides the ``pcbnew`` module::

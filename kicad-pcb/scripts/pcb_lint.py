@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Lint a KiCad PCB for layout-quality findings that DRC does not check.
 
 Run it with KiCad's bundled Python, which provides the ``pcbnew`` module::

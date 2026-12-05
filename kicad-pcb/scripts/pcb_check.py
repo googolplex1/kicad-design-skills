@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Check a KiCad PCB during layout: the quick check lints, the full check adds DRC.
 
 Run it with KiCad's bundled Python, which provides the ``pcbnew`` module::
