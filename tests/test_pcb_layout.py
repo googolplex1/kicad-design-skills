@@ -158,6 +158,28 @@ class LayoutTests(unittest.TestCase):
                 self.layout.track(*points, **options)  # type: ignore[arg-type]
         self.assertEqual(len(self.saved().tracks), before)
 
+    def test_every_pad_name_the_helper_prints_names_one_pad(self) -> None:
+        import pcbnew  # type: ignore[import-not-found]
+
+        board = pcbnew.LoadBoard(str(self.board))
+        for pad in board.FindFootprintByReference("R3").Pads():
+            pad.SetNumber("2")
+        board.FindFootprintByReference("TP1").SetReference("R1")
+        pcbnew.SaveBoard(str(self.board), board, True)
+        layout = Layout(self.board)
+        with self.assertRaisesRegex(ValueError, r"R3 has 2 pads numbered '2'; name one of them: "
+                                                r"R3\.2#1 at \(.*\), R3\.2#2 at \(31\.000, 18\.000\)"):
+            layout.pad("R3.2")
+        names = [name for members in layout.nets().values() for name in members]
+        names += [pad.name for part in layout.parts() for pad in layout.pads(part.key)]
+        names += [name for c in layout.unrouted() for name in (c.first, c.second)]
+        self.assertIn("R3.2#1", names)
+        self.assertFalse([name for name in names if name.startswith("R1.")], "a shared reference names no pad")
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual(layout.pad(name).name, name)
+        self.assertEqual((layout.pad("R3.2#2").net, layout.pad("R3.2#2").at), ("GND", (31.0, 18.0)))
+
     def test_via_goes_next_to_a_pad_with_the_net_class_size(self) -> None:
         spot = self.layout.near("U1.2", "down", 0.9)
         self.assertEqual(spot, (9.5, 10.9))

@@ -104,7 +104,10 @@ layout.save()
 Values are millimetres and degrees in KiCad's board coordinates: x grows to
 the right and y grows downwards. Directions are `left`, `right`, `up` and
 `down` as the editor shows the board, so `up` is towards smaller y. A part is
-named by its reference; a pad by part and pad number, as in `U1.7`.
+named by its reference; a pad by part and pad number, as in `U1.7`. When
+several pads of a part share a number, as a connector's shield pads do, each
+name adds `#1`, `#2` and so on in the footprint's order, as in `J2.1#2`. The
+command, `pads()`, `nets()` and `unrouted()` print these names.
 
 | Call | What it does |
 | --- | --- |

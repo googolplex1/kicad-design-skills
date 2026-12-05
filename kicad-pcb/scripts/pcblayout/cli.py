@@ -72,8 +72,8 @@ def unrouted(layout: Layout, block: str | None) -> str:
         members = layout.blocks().get(block)
         if members is None:
             raise ValueError(f"no block {block!r} on the board; its blocks are {', '.join(layout.blocks()) or 'none'}")
-        refs = {layout.part(key).ref for key in members}
-        connections = [c for c in connections if {c.first.partition(".")[0], c.second.partition(".")[0]} & refs]
+        keys = set(members)
+        connections = [c for c in connections if {c.first.partition(".")[0], c.second.partition(".")[0]} & keys]
     lines = [f"Unrouted connections: {len(connections)}" + (f" with a pad in block {block}" if block else "")]
     lines += [f"{c.first} to {c.second} ({c.net}), {c.length:.1f} mm: {layout.explain(c)}" for c in connections]
     return "\n".join(lines)

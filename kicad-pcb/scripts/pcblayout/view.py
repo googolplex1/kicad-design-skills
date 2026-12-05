@@ -67,7 +67,7 @@ def region(layout: Layout, target: str) -> tuple[Rect, str, str]:
         return (x, y, x, y), f"point ({x:g}, {y:g})", "top"
     if "." in target:
         pad = layout.pad(target)
-        side = "bottom" if layout.part(target.rpartition(".")[0]).side == "back" else "top"
+        side = "bottom" if layout.part(target.partition(".")[0]).side == "back" else "top"
         return (pad.x, pad.y, pad.x, pad.y), f"pad {target}", side
     try:
         part = layout.part(target)

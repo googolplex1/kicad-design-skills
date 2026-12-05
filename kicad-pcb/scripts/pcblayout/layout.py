@@ -20,6 +20,7 @@ is saved.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
@@ -202,27 +203,47 @@ class Layout:
         polygons = self._courtyard(fp)
         return _rect(polygons.BBox() if polygons is not None else fp.GetBoundingBox(False, False))
 
-    def _pad_info(self, fp: Any, pad: Any) -> PadInfo:
+    def _pad_labels(self, fp: Any) -> list[tuple[str, Any]]:
+        """Return each pad of a footprint with its label, the part of its name after the dot.
+
+        The label is the pad number. When several pads share a number, as a
+        connector's shield pads do, each label adds ``#1``, ``#2`` ... in the
+        footprint's order, so that every name the helper prints names one pad.
+        """
+        pads = list(fp.Pads())
+        shared = Counter(str(pad.GetNumber()) for pad in pads)
+        seen: Counter[str] = Counter()
+        labels = []
+        for pad in pads:
+            number = str(pad.GetNumber())
+            seen[number] += 1
+            labels.append((f"{number}#{seen[number]}" if shared[number] > 1 else number, pad))
+        return labels
+
+    def _pad_info(self, fp: Any, pad: Any, label: str) -> PadInfo:
         """Describe one pad of a footprint."""
         layers = tuple(name for name, lid in self._copper.items() if pad.IsOnLayer(lid))
         at = pad.GetPosition()
-        return PadInfo(f"{fp.GetReference()}.{pad.GetNumber()}", str(pad.GetNetname()), _mm(at.x), _mm(at.y),
+        return PadInfo(f"{self._key_of(fp)}.{label}", str(pad.GetNetname()), _mm(at.x), _mm(at.y),
                        _rect(pad.GetBoundingBox()), layers)
 
-    def _pad(self, name: str) -> tuple[Any, Any]:
-        """Return the footprint and pad of a name such as ``U1.7``, or raise ValueError."""
-        key, dot, number = name.partition(".")
-        if not dot or not number:
+    def _pad(self, name: str) -> tuple[Any, Any, str]:
+        """Return the footprint, pad and label of a name such as ``U1.7`` or ``J2.1#2``, or raise ValueError."""
+        key, dot, label = name.partition(".")
+        if not dot or not label:
             raise ValueError(f"{name!r} is not a pad name; write PART.PAD, such as U1.7")
         fp = self._find(key)
-        found = [pad for pad in fp.Pads() if str(pad.GetNumber()) == number]
-        if len(found) == 1:
-            return fp, found[0]
-        if not found:
-            numbers = sorted({str(pad.GetNumber()) for pad in fp.Pads()})
-            raise ValueError(f"{key} has no pad {number!r}; its pads are {', '.join(numbers)}")
-        places = ", ".join(f"({_mm(pad.GetPosition().x):.3f}, {_mm(pad.GetPosition().y):.3f})" for pad in found)
-        raise ValueError(f"{key} has {len(found)} pads numbered {number!r}; use one of their positions instead: {places}")
+        labels = self._pad_labels(fp)
+        found = [pad for own, pad in labels if own == label]
+        if found:
+            return fp, found[0], label
+        shared = [(own, pad) for own, pad in labels if str(pad.GetNumber()) == label]
+        if shared:
+            places = ", ".join(f"{key}.{own} at ({_mm(pad.GetPosition().x):.3f}, {_mm(pad.GetPosition().y):.3f})"
+                               for own, pad in shared)
+            raise ValueError(f"{key} has {len(shared)} pads numbered {label!r}; name one of them: {places}")
+        numbers = sorted({str(pad.GetNumber()) for pad in fp.Pads()})
+        raise ValueError(f"{key} has no pad {label!r}; its pads are {', '.join(numbers)}")
 
     def _net(self, name: str) -> Any:
         """Return the net with a name, or raise ValueError; a script cannot create nets."""
@@ -279,13 +300,13 @@ class Layout:
 
     def pad(self, name: str) -> PadInfo:
         """Return where a pad such as ``U1.7`` is now, and its net."""
-        fp, pad = self._pad(name)
-        return self._pad_info(fp, pad)
+        fp, pad, label = self._pad(name)
+        return self._pad_info(fp, pad, label)
 
     def pads(self, key: str) -> list[PadInfo]:
-        """Return all pads of a part."""
+        """Return all pads of a part, named so that the other calls accept the names."""
         fp = self._find(key)
-        return [self._pad_info(fp, pad) for pad in fp.Pads()]
+        return [self._pad_info(fp, pad, label) for label, pad in self._pad_labels(fp)]
 
     def own_frame(self, key: str) -> tuple[Rect, list[Point]]:
         """Return a part's shape as it lies at rotation 0, measured from its origin.
@@ -308,10 +329,10 @@ class Layout:
         """Return the pad names on each net, for nets that join at least two pads."""
         members: dict[str, list[str]] = {}
         for fp in self._board.GetFootprints():
-            for pad in fp.Pads():
-                name = f"{fp.GetReference()}.{pad.GetNumber()}"
-                if pad.GetNetname() and name not in members.setdefault(str(pad.GetNetname()), []):
-                    members[str(pad.GetNetname())].append(name)
+            key = self._key_of(fp)
+            for label, pad in self._pad_labels(fp):
+                if pad.GetNetname():
+                    members.setdefault(str(pad.GetNetname()), []).append(f"{key}.{label}")
         return {net: names for net, names in members.items() if len(names) > 1}
 
     def near(self, target: str | Point, direction: str, distance: float) -> Point:
@@ -617,7 +638,7 @@ class Layout:
         nets = {net} if net is not None else set()
         for point in points:
             if isinstance(point, str):
-                _, pad = self._pad(point)
+                _, pad, _ = self._pad(point)
                 if not pad.IsOnLayer(layer_id):
                     raise ValueError(f"{point} has no copper on {layer}; end the track at a via instead")
                 nets.add(str(pad.GetNetname()))
@@ -662,7 +683,7 @@ class Layout:
         if tenting is not None and tenting not in TENTING:
             raise ValueError(f"unknown tenting {tenting!r}; use one of {', '.join(TENTING)}")
         if isinstance(at, str):
-            _, pad = self._pad(at)
+            _, pad, _ = self._pad(at)
             place = (_mm(pad.GetPosition().x), _mm(pad.GetPosition().y))
             if net is not None and net != str(pad.GetNetname()):
                 raise ValueError(f"{at} is on net {pad.GetNetname()!r}, not {net!r}")
@@ -707,7 +728,7 @@ class Layout:
         and ``gap`` size a thermal relief.
         """
         mode = self._connection(connection)
-        _, item = self._pad(pad)
+        _, item, _ = self._pad(pad)
         item.SetLocalZoneConnection(mode)
         if spoke_width is not None:
             item.SetLocalThermalSpokeWidthOverride(self._kicad.FromMM(spoke_width))
@@ -885,10 +906,10 @@ class Layout:
         connectivity = self._board.GetConnectivity()
         by_net: dict[str, list[tuple[str, Any, Any]]] = {}
         for fp in self._board.GetFootprints():
-            for pad in fp.Pads():
+            key = self._key_of(fp)
+            for label, pad in self._pad_labels(fp):
                 if pad.GetNetname():
-                    by_net.setdefault(str(pad.GetNetname()), []).append((f"{fp.GetReference()}.{pad.GetNumber()}",
-                                                                         fp, pad))
+                    by_net.setdefault(str(pad.GetNetname()), []).append((f"{key}.{label}", fp, pad))
         found: dict[str, list[tuple[str, Any, Any, int]]] = {}
         for net, pads in by_net.items():
             if len(pads) < 2:
@@ -942,9 +963,9 @@ class Layout:
         """
         start, end = connection.start, connection.end
         own = {connection.first.partition(".")[0], connection.second.partition(".")[0]}
-        parts = sorted({str(fp.GetReference()) for fp in self._board.GetFootprints()
-                        if str(fp.GetReference()) not in own and segment_meets_box(start, end, self._box(fp))},
-                       key=natural)
+        keys = {self._key_of(fp): fp for fp in self._board.GetFootprints()}
+        parts = sorted((key for key, fp in keys.items()
+                        if key not in own and segment_meets_box(start, end, self._box(fp))), key=natural)
         count = max(2, int(connection.length / SAMPLE_MM) + 1)
         samples = [self._point(start[0] + (end[0] - start[0]) * i / (count - 1),
                                start[1] + (end[1] - start[1]) * i / (count - 1)) for i in range(count)]
