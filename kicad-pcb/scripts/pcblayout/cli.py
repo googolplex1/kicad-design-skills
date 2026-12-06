@@ -13,21 +13,47 @@ import re
 import sys
 
 from .candidates import table
-from .layout import Layout, natural
+from .layout import Layout, PartInfo, natural
 from .tables import columns as _table
 from .view import view
 
 
+def areas(layout: Layout, found: Sequence[PartInfo]) -> str:
+    """Return the courtyard area of each side, and of each block, next to the area inside the outline.
+
+    The totals add up each part's courtyard, so they leave out the room that
+    routing, markings and test access need between parts.
+    """
+    sides = {"front": 0.0, "back": 0.0}
+    blocks: dict[str, float] = {}
+    for part in found:
+        area = layout.courtyard_area(part.key)
+        sides[part.side] += area
+        if part.block:
+            blocks[part.block] = blocks.get(part.block, 0.0) + area
+    front, back = sides["front"], sides["back"]
+    outline = layout.board_area()
+    if outline:
+        text = (f"Area in square mm: outline {outline:.2f}; courtyards on the front {front:.2f} "
+                f"({100 * front / outline:.0f} % of the outline), on the back {back:.2f} ({100 * back / outline:.0f} %)")
+    else:
+        text = f"Area in square mm: no outline yet; courtyards on the front {front:.2f}, on the back {back:.2f}"
+    if blocks:
+        text += "\nCourtyards of each block in square mm: " + ", ".join(
+            f"{name} {area:.2f}" for name, area in sorted(blocks.items()))
+    return text
+
+
 def overview(layout: Layout) -> str:
-    """Return the board's size and layers, the parts table and the nets table.
+    """Return the board's size and layers, its courtyard areas, the parts table and the nets table.
 
     The parts table has a block column when the board has blocks.
     """
     box = layout.board_box()
     size = "no outline yet" if box is None else (
         f"outline {box[2] - box[0]:.2f} x {box[3] - box[1]:.2f} mm from ({box[0]:.2f}, {box[1]:.2f})")
-    text = f"Board: {size}; copper layers {', '.join(layout.copper_layers)}\n\n"
     found = sorted(layout.parts(), key=lambda part: natural(part.key))
+    text = f"Board: {size}; copper layers {', '.join(layout.copper_layers)}\n{areas(layout, found)}\n\n"
     blocks = any(part.block for part in found)
     parts = [("part", "value", "footprint", "side", "x", "y", "rotation", "width", "height", "pads")
              + (("block",) if blocks else ())]
@@ -58,6 +84,8 @@ def pads(layout: Layout, keys: Sequence[str]) -> str:
             f"{part.key} {part.footprint}: origin at ({part.x:.2f}, {part.y:.2f}), rotation {part.rotation:g}, "
             f"{part.side}\nAt rotation 0 its courtyard spans own x {box[0]:.2f} to {box[2]:.2f} and own y "
             f"{box[1]:.2f} to {box[3]:.2f}\n" + _table(rows))
+    total = sum(layout.courtyard_area(key) for key in keys)
+    blocks.append(f"Courtyards of {', '.join(keys)} together: {total:.2f} square mm")
     return "\n\n".join(blocks)
 
 

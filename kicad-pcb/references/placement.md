@@ -9,6 +9,18 @@ review that measures the arrangement instead of judging a screenshot.
 
 ## Order of work
 
+Before the first step, compare the parts with the board. `pcb_layout.py`
+prints the courtyard area of each side next to the area inside the outline.
+Courtyards leave out the room that routing, vias, markings and test access
+need between parts, so the share they fill is a lower bound on how full a
+side will be. Settle the board size, the sides that carry parts and any
+shield can from this number before the floorplan, because each of them can
+change footprints, such as inductors, and the outline. For a shield can,
+name the parts meant to go under it: `pcb_layout.py board.kicad_pcb L1 C5
+U3` adds up their courtyards for comparison with the can's inner area. A
+can's own courtyard usually encloses those parts, so the side's total counts
+their area twice.
+
 1. **Fixed mechanics.** Place and lock connectors, mounting holes, switches,
    indicators the user must see, antennas and enclosure features.
 2. **Floorplan.** Give each functional block one region, next to the connector

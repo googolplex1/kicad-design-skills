@@ -262,6 +262,9 @@ class LayoutTests(unittest.TestCase):
         pcbnew.SaveBoard(str(self.board), board, True)
         layout = Layout(self.board)
         self.assertIsNone(layout.board_box())
+        self.assertIsNone(layout.board_area())
+        self.assertEqual(cli.areas(layout, layout.parts()),
+                         "Area in square mm: no outline yet; courtyards on the front 27.69, on the back 0.00")
         layout.place("R3", 500, 500)
         self.assertEqual(layout.problems(), [])
         with self.assertRaisesRegex(ValueError, "the board has no outline yet"):
@@ -371,12 +374,37 @@ class LayoutTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, message):
                 call()
 
+    def test_courtyard_areas_count_by_side_and_leave_out_graphics(self) -> None:
+        import pcbnew  # type: ignore[import-not-found]
+
+        self.assertEqual(round(self.layout.courtyard_area("U1"), 3), 6.912)  # its box is 7.50: the corners are cut
+        cut = Layout(self.board)
+        cut.outline([(0, 0), (40, 0), (40, 30), (0, 30)], [(25, 5), (35, 5), (35, 15), (25, 15)])
+        self.assertAlmostEqual(cut.board_area() or 0.0, 1100.0)
+        self.layout.place("C1", 20, 20, side="back")
+        self.assertEqual(cli.areas(self.layout, self.layout.parts()),
+                         "Area in square mm: outline 1200.00; courtyards on the front 25.41 "
+                         "(2 % of the outline), on the back 2.28 (0 %)")
+        board = pcbnew.LoadBoard(str(self.board))
+        logo = pcbnew.FOOTPRINT(board)
+        logo.SetReference("G1")
+        art = pcbnew.PCB_SHAPE(logo, pcbnew.SHAPE_T_RECTANGLE)
+        art.SetLayer(pcbnew.F_SilkS)
+        art.SetStart(pcbnew.VECTOR2I(pcbnew.FromMM(30), pcbnew.FromMM(20)))
+        art.SetEnd(pcbnew.VECTOR2I(pcbnew.FromMM(38), pcbnew.FromMM(28)))
+        logo.Add(art)
+        board.Add(logo)
+        pcbnew.SaveBoard(str(self.board), board, True)
+        self.assertEqual(Layout(self.board).courtyard_area("G1"), 0.0)
+
     def test_command_prints_parts_nets_and_pads(self) -> None:
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main([str(self.board)]), 0)
         lines = out.getvalue().splitlines()
         self.assertEqual(lines[0], "Board: outline 40.00 x 30.00 mm from (0.00, 0.00); copper layers F.Cu, B.Cu")
-        self.assertEqual([line.split()[0] for line in lines[4:11]], ["C1", "C2", "R1", "R2", "R3", "TP1", "U1"])
+        self.assertEqual(lines[1], "Area in square mm: outline 1200.00; courtyards on the front 27.69 "
+                                   "(2 % of the outline), on the back 0.00 (0 %)")
+        self.assertEqual([line.split()[0] for line in lines[5:12]], ["C1", "C2", "R1", "R2", "R3", "TP1", "U1"])
         self.assertIn("U1    IC_4                  IC_4                  front  10.00  10.00  0         4.19   1.79    4",
                       lines)
         self.assertIn("+3V3  C1.1 C2.1 U1.1 U1.4", lines)
@@ -387,6 +415,7 @@ class LayoutTests(unittest.TestCase):
             "U1 IC_4: origin at (10.00, 10.00), rotation 0, front",
             "At rotation 0 its courtyard spans own x -2.10 to 2.10 and own y -0.89 to 0.89"])
         self.assertIn("U1.4  +3V3  11.500  10.000  1.500   0.000  0.60   1.20    F.Cu", lines)
+        self.assertEqual(lines[-1], "Courtyards of U1 together: 6.91 square mm")
         for arguments in ([str(self.board), "U9"], [str(self.folder / "missing.kicad_pcb")]):
             with contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(cli.main(arguments), 2)
@@ -504,7 +533,9 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(again.blocks(), {"ic": ["U1"], "caps": ["C1", "C2"]})
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(cli.main([str(self.board)]), 0)
-        self.assertIn("block", out.getvalue().splitlines()[3])
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[2], "Courtyards of each block in square mm: ic 11.47")  # U1 6.91, C1 and C2 2.28 each
+        self.assertIn("block", lines[5])
 
     def test_block_refuses_what_would_confuse_it(self) -> None:
         layout = Layout(self.board)

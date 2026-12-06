@@ -7,7 +7,10 @@ record of the layout: to change the layout, edit the script and run it again.
 ## The method
 
 1. **Print the board first.** `pcb_layout.py` lists every part with its size
-   and every net with its pads. Plan from these tables.
+   and every net with its pads. Its second line compares the courtyard area
+   of each side with the area inside the outline. Plan from these tables, and
+   settle the board size before the floorplan; see
+   [Placement](placement.md#order-of-work).
 2. **Write the placement script in the first minutes and run it.** A rough
    placement that is on the board can be measured. A careful one in your head
    cannot, and it is lost when the context is.
@@ -59,7 +62,9 @@ python scripts/pcb_check.py board.kicad_pcb --stage placement
 The second form also shows each part as it lies at rotation 0: where its
 courtyard and pads are around its origin. A connector whose courtyard reaches
 further to one side than its pads has its body or opening there. The `own x`
-and `own y` of an anchor's pads are the coordinates of its block.
+and `own y` of an anchor's pads are the coordinates of its block. The last
+line adds up the courtyard areas of the named parts, for example of the parts
+meant to sit under a shield can, to compare with the can's inner area.
 
 `--unrouted` lists every connection that copper does not make yet, with what
 its straight ratsnest line crosses: the courtyards of other parts, and on
@@ -130,6 +135,7 @@ command, `pads()`, `nets()` and `unrouted()` print these names.
 | `designator(part, x=None, y=None, size=None, rotation=None, visible=True)` | Moves, sizes, turns, shows or hides a reference designator. It follows later moves of its part, so set it after placing. |
 | `clear_tracks(nets=None)`, `clear_zones()`, `clear_texts()`, `clear_lines()` | Delete what a script is about to draw again. They also delete work done by hand. |
 | `part(ref)`, `pad("U1.7")`, `pads(ref)`, `nets()`, `own_frame(ref)`, `blocks()` | Return current positions, sizes, nets and blocks, and a part's shape at rotation 0, for your own calculations in the script. |
+| `courtyard_area(ref)`, `board_area()` | Return the area of a part's courtyard and the area inside the outline, in square millimetres. A part without a courtyard counts with its box; a footprint without pads, such as a logo, counts as 0. `board_area()` is `None` without an outline. |
 | `unrouted()`, `explain(connection)` | Return the unrouted connections and what lies along one of them, as `--unrouted` prints them. |
 | `problems()`, `save(path=None)` | `save` refills zones, writes the board and prints one summary line, the problems, each block's parts and unrouted connections inside it, the parts in no block, and the unrouted connections when there are 10 or fewer. A problem is a pair of overlapping parts with the size of the overlap, or a part off the board. With `path` it writes a copy and leaves the board as it was. |
 

@@ -284,6 +284,26 @@ class Layout:
         outline = self._outline()
         return _rect(outline.BBox()) if outline is not None else None
 
+    def board_area(self) -> float | None:
+        """Return the area inside the board outline in mm², without its cut-outs, or None without an outline."""
+        outline = self._outline()
+        return float(outline.Area()) / 1e12 if outline is not None else None
+
+    def courtyard_area(self, key: str) -> float:
+        """Return the area of a part's courtyard in mm².
+
+        A footprint without a courtyard counts with the box around it, unless
+        it has no pads either: a logo or other graphic takes no part area.
+        """
+        fp = self._find(key)
+        polygons = self._courtyard(fp)
+        if polygons is not None:
+            return float(polygons.Area()) / 1e12
+        if not len(fp.Pads()):
+            return 0.0
+        box = self._box(fp)
+        return (box[2] - box[0]) * (box[3] - box[1])
+
     def part(self, key: str) -> PartInfo:
         """Return where a part is now, with its courtyard box and its block."""
         fp = self._find(key)
