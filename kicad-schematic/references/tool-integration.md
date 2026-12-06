@@ -5,6 +5,10 @@ a KiCad file generator or replace the installed editing/validation tools.
 
 ## Existing skill boundaries
 
+`kicad-tool`, `kicad-workflow` and `kicad-sch-cleanup-loop` are external skills
+from [mash/kicad-skills](https://github.com/mash/kicad-skills). `kicad` is a
+separate KiCad analysis skill. This repository includes none of them.
+
 - `kicad-tool` owns structured `.kicad_sch` / `.kicad_pcb` query, edit, render,
   netlist, and validation operations. Read its current instructions before use.
 - `kicad-workflow` owns functional editing, dry runs, and structural baselines.

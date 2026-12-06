@@ -18,6 +18,10 @@ per project and retained through schematic and PCB work.
 
 Keep both complete skill folders together in your agent's skills directory;
 they share references. They use the [Agent Skills format](https://agentskills.io/specification).
+Copy them from the committed files, for example with
+`git archive HEAD kicad-pcb kicad-schematic | tar -x -C <skills directory>`.
+A plain copy of a working folder also takes local caches such as
+`.mypy_cache` along.
 The `agents/openai.yaml` files provide optional OpenAI display metadata.
 
 CAD creation requires separately installed KiCad and the supported editing and

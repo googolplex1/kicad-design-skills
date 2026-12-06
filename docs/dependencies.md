@@ -42,7 +42,7 @@ self-contained installer for reproducing the development environment.
 
 ## Observed tool behavior
 
-These were seen in one environment from 2026-12-02 to 2026-12-05: Windows,
+These were seen in one environment from 2026-12-02 to 2026-12-07: Windows,
 KiCad 10.0.7 and the `mash/kicad-skills` revision named above. They are recorded so that they can be
 rechecked. They are not rules for the skills, and another version or host may
 behave differently.
@@ -51,6 +51,9 @@ behave differently.
 | --- | --- |
 | The bounding box KiCad reports for a text item is padded. For three characters at 1.0 mm height it was 3.2 x 1.7 mm, while the drawn outline from `GetEffectiveTextShape().BBox()` was 2.7 x 1.15 mm. | A fit check against the padded box rejects places where the text fits. |
 | `kicad-tool pcb sync` could not resolve the standard footprint libraries. Its dry run also proposed changes to 571 pads besides the intended additions. | Read the dry run before applying a synchronization. |
+| The cause of the unresolved libraries: `scripts/pcb_netlist.py` reads the stock and global footprint library tables only from macOS paths (`/Applications/KiCad/...` and `~/Library/Preferences/kicad/10.0/fp-lib-table`). On Windows both tables are missing, so every stock library is reported as unresolved with no reason given; setting `KICAD10_FOOTPRINT_DIR` does not help. `pcb sync` also writes `tmp/pcb-sync-netlist.net` into the working directory. | On Windows, synchronize with another route until the tool is fixed, and run it from a scratch folder. The fix belongs in mash/kicad-skills. |
+| `pcbnew.NewBoard` writes the `.kicad_pro` at once when there is none, and keeps an existing one. `SaveBoard` keeps project keys it does not know. `SetCopperLayerCount` and `SetBoardThickness` are saved, but the board stackup object is not usable from Python, so no stackup is saved. | A schematic tool and the PCB side share the `.kicad_pro`. Set the stackup in KiCad's Board Setup. |
+| `pcbnew.FootprintSave` on an empty `.pretty` folder failed with `'NoneType' object has no attribute 'FootprintSave'`, because KiCad cannot tell the library type from an empty folder. Saving through `PCB_IO_MGR.FindPlugin(PCB_IO_MGR.KICAD_SEXP)` worked, and after that the plain call worked too. | Name the plugin for the first footprint of a new library. |
 | `sch edit symbol add` clones a sibling symbol with its rotation and field positions. `set-property` cannot create a field that the symbol does not have. | Check the new instance and its fields after adding it. |
 | Pin 1 of a through-hole header has a square pad. Its corners, not a radius, set the clearance to a nearby diagonal track. | A circular estimate of the pad can pass where DRC fails. |
 | DRC run on a board copied outside its project reports footprint-library issues, because the project library table is not found. | Those reports are not board defects. |

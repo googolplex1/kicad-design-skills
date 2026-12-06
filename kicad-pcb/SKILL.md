@@ -21,8 +21,10 @@ criteria. Preserve existing design decisions outside the requested change.
 ## Use the existing tools
 
 - `kicad-tool` owns structured schematic/PCB queries, single edits, renders
-  and netlists. Read its current instructions before file operations; do not
-  inspect or rewrite `.kicad_sch` / `.kicad_pcb` as raw text.
+  and netlists. It is an external skill from
+  [mash/kicad-skills](https://github.com/mash/kicad-skills), not part of this
+  one. Read its current instructions before file operations; do not inspect
+  or rewrite `.kicad_sch` / `.kicad_pcb` as raw text.
 - The bundled [layout helper](references/layout-scripts.md) owns placement and
   copper drawn from a script: `scripts/pcb_layout.py` prints the board's
   parts, nets and pads, and a script that imports `Layout` places parts and
@@ -32,16 +34,22 @@ criteria. Preserve existing design decisions outside the requested change.
   `scripts/pcb_check.py`, owns the checks during layout: the PCB linter, and
   with `--full` KiCad's DRC through `kicad-cli`, read-only. It never edits the
   board.
-- `kicad-workflow` owns editing sequence, dry runs and validation baselines.
-  Read it when modifying design files. Resolve approval requirements against
-  the user's existing authorization and higher-priority instructions rather
-  than adding a new checkpoint for each placement or routing operation.
+- `kicad-workflow`, also from mash/kicad-skills, owns editing sequence, dry
+  runs and validation baselines. Read it when modifying design files. Resolve
+  approval requirements against the user's existing authorization and
+  higher-priority instructions rather than adding a new checkpoint for each
+  placement or routing operation.
 - `kicad-schematic` owns circuit creation and schematic presentation. Use it
   when the task requires schematic changes, including a package/MPN change
   that must propagate through the project.
-- `kicad` provides electrical/physical analysis for design review. Use its
+- `kicad`, a separate KiCad analysis skill that this repository does not
+  include, provides electrical/physical analysis for design review. Use its
   applicable review workflow when review is requested or needed; a bounded
   layout correction does not automatically become a full production audit.
+
+If an external skill is not installed, say which capability is missing and
+continue with the bundled tools and `kicad-cli`. Do not treat its name in this
+file as proof that it exists.
 
 Confirm the installed tool/version supports the operations needed for this
 task, including board creation/synchronization or routing where applicable.
