@@ -29,7 +29,9 @@ criteria. Preserve existing design decisions outside the requested change.
   copper drawn from a script: `scripts/pcb_layout.py` prints the board's
   parts, nets and pads, and a script that imports `Layout` places parts and
   draws tracks, vias, zones and the outline through KiCad's own `pcbnew`
-  module. It is the only bundled tool that writes the board.
+  module. Its `new_board` creates an empty board with a copper layer count,
+  and its reference covers [custom footprints](references/layout-scripts.md#custom-footprints).
+  It is the only bundled tool that writes the board.
 - The bundled [check command](references/pcb-lint.md#the-check-command),
   `scripts/pcb_check.py`, owns the checks during layout: the PCB linter, and
   with `--full` KiCad's DRC through `kicad-cli`, read-only. It never edits the

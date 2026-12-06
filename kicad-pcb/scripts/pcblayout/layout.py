@@ -133,6 +133,64 @@ def _distance_to_segment(point: Point, start: Point, end: Point) -> float:
     return math.dist(point, (start[0] + t * dx, start[1] + t * dy))
 
 
+def _pcbnew() -> Any:
+    """Return KiCad's ``pcbnew`` module, or raise RuntimeError when it is older than KiCad 10."""
+    import pcbnew  # type: ignore[import-not-found]
+
+    major = str(pcbnew.Version()).split(".", 1)[0]
+    if not major.isdigit() or int(major) < MIN_KICAD:
+        raise RuntimeError(f"pcbnew {pcbnew.Version()} found; layout scripts need KiCad {MIN_KICAD} or later")
+    return pcbnew
+
+
+def new_board(board: str | Path, copper_layers: int = 2, thickness: float = 1.6) -> Path:
+    """Create an empty board with a copper layer count and a board thickness, and return its path.
+
+    The board gets no stackup: KiCad 10's Python cannot set one, so set it
+    in Board Setup when the fabrication needs it. KiCad writes a
+    ``.kicad_pro`` beside the board when the folder has none, and keeps an
+    existing one with the same name.
+
+    Parameters
+    ----------
+    board
+        Path of the new ``.kicad_pcb`` file. Name it after the project, as
+        ``motor.kicad_pcb`` beside ``motor.kicad_pro``.
+    copper_layers
+        An even number of copper layers from 2 to 32.
+    thickness
+        The board thickness in mm.
+
+    Raises
+    ------
+    FileExistsError
+        When the board file exists already; this never overwrites a board.
+    ValueError
+        When the layer count or thickness is invalid, or the folder holds a
+        project with another name.
+    """
+    path = Path(board)
+    if path.suffix != ".kicad_pcb":
+        raise ValueError(f"{path.name}: a board file ends in .kicad_pcb")
+    if path.exists():
+        raise FileExistsError(f"{path} exists already; new_board never overwrites a board")
+    if copper_layers % 2 or not 2 <= copper_layers <= 32:
+        raise ValueError(f"copper_layers is {copper_layers}; give an even number from 2 to 32")
+    if thickness <= 0:
+        raise ValueError(f"thickness is {thickness} mm; give the board thickness in mm")
+    others = [pro.name for pro in path.parent.glob("*.kicad_pro") if pro.stem != path.stem]
+    if others:
+        raise ValueError(f"the folder holds the project {others[0]}; name the board "
+                         f"{Path(others[0]).stem}.kicad_pcb so that KiCad opens them together")
+    pcbnew = _pcbnew()
+    created = pcbnew.NewBoard(str(path))
+    created.SetCopperLayerCount(copper_layers)
+    created.GetDesignSettings().SetBoardThickness(pcbnew.FromMM(thickness))
+    if not pcbnew.SaveBoard(str(path), created, True):
+        raise RuntimeError(f"KiCad could not write {path}")
+    return path
+
+
 class Layout:
     """A board that a script changes in memory and then saves.
 
@@ -148,11 +206,7 @@ class Layout:
 
     def __init__(self, board: str | Path, move_locked: bool | Iterable[str] = False) -> None:
         """Load the board with KiCad's ``pcbnew`` module."""
-        import pcbnew  # type: ignore[import-not-found]
-
-        major = str(pcbnew.Version()).split(".", 1)[0]
-        if not major.isdigit() or int(major) < MIN_KICAD:
-            raise RuntimeError(f"pcbnew {pcbnew.Version()} found; layout scripts need KiCad {MIN_KICAD} or later")
+        pcbnew = _pcbnew()
         self.path = Path(board)
         if not self.path.is_file():
             raise FileNotFoundError(f"board file not found: {self.path}")

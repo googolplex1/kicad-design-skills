@@ -2,6 +2,6 @@
 
 from .candidates import compare
 from .frame import Block, Frame
-from .layout import Connection, Layout, PadInfo, PartInfo
+from .layout import Connection, Layout, PadInfo, PartInfo, new_board
 
-__all__ = ["Block", "Connection", "Frame", "Layout", "PadInfo", "PartInfo", "compare"]
+__all__ = ["Block", "Connection", "Frame", "Layout", "PadInfo", "PartInfo", "compare", "new_board"]

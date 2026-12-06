@@ -16,7 +16,7 @@ from unittest import mock
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "kicad-pcb/scripts"))
 
-from pcblayout import Block, Layout, cli, compare, geometry, view
+from pcblayout import Block, Layout, cli, compare, geometry, new_board, view
 from pcblayout.geometry import with_corners as _with_corners
 from pcblint import cli as lint_cli
 from pcblint import drc, kicad_backend, placement, state
@@ -38,6 +38,47 @@ class CornerTests(unittest.TestCase):
     def test_bend_leaves_points_in_line_alone(self) -> None:
         run = [(0.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 9.0)]
         self.assertEqual(_with_corners(run, diagonal_first=True), run)
+
+
+class NewBoardTests(unittest.TestCase):
+    """new_board in an empty temporary folder."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def test_refuses_what_it_cannot_create_before_loading_kicad(self) -> None:
+        (self.folder / "taken.kicad_pcb").write_text("", encoding="utf-8")
+        (self.folder / "motor.kicad_pro").write_text("{}", encoding="utf-8")
+        refused: list[tuple[Callable[[], object], type[Exception], str]] = [
+            (lambda: new_board(self.folder / "taken.kicad_pcb"), FileExistsError, "never overwrites"),
+            (lambda: new_board(self.folder / "x.kicad_pcb", copper_layers=3), ValueError, "an even number"),
+            (lambda: new_board(self.folder / "x.kicad_pcb", thickness=0), ValueError, "board thickness"),
+            (lambda: new_board(self.folder / "x.kicad_sch"), ValueError, "ends in .kicad_pcb"),
+            (lambda: new_board(self.folder / "x.kicad_pcb"), ValueError, "name the board motor.kicad_pcb"),
+        ]
+        for call, error, message in refused:
+            with self.subTest(message=message), self.assertRaisesRegex(error, message):
+                call()
+        self.assertFalse((self.folder / "x.kicad_pcb").exists())
+
+    @unittest.skipUnless(HAS_PCBNEW, "needs the pcbnew module of KiCad's bundled Python")
+    def test_creates_a_board_with_layers_and_thickness_and_keeps_the_project(self) -> None:
+        import pcbnew  # type: ignore[import-not-found]
+
+        project = self.folder / "motor.kicad_pro"
+        project.write_text('{"meta": {"filename": "motor.kicad_pro", "version": 3}, "builder": "kept"}',
+                           encoding="utf-8")
+        board = new_board(self.folder / "motor.kicad_pcb", copper_layers=4, thickness=1.2)
+        self.assertEqual(Layout(board).copper_layers, ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"])
+        self.assertAlmostEqual(pcbnew.ToMM(pcbnew.LoadBoard(str(board)).GetDesignSettings().GetBoardThickness()), 1.2)
+        self.assertIn('"builder"', project.read_text(encoding="utf-8"))
+        alone = self.folder / "alone"
+        alone.mkdir()
+        new_board(alone / "alone.kicad_pcb")
+        self.assertTrue((alone / "alone.kicad_pro").is_file())
+        self.assertEqual(Layout(alone / "alone.kicad_pcb").copper_layers, ["F.Cu", "B.Cu"])
 
 
 @unittest.skipUnless(HAS_PCBNEW, "needs the pcbnew module of KiCad's bundled Python")

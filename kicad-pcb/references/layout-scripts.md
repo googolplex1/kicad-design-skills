@@ -125,6 +125,7 @@ command, `pads()`, `nets()` and `unrouted()` print these names.
 | `block(name, anchor, x=None, y=None, rotation=None)` | Returns a [block](#blocks). With `x` and `y` it places the anchor first. |
 | `frame(x, y, rotation=0)` | Returns a frame: the calls of a block, measured from a fixed point, without a group. |
 | `compare(board, build, stage="placement", config=None, move_locked=False, **option)` | A function of the package, not a layout call: builds one [candidate](#comparing-candidates) per value of the one option and prints their table. |
+| `new_board(board, copper_layers=2, thickness=1.6)` | A function of the package: creates an empty board with that many copper layers and that thickness in mm. See [A new board](#a-new-board). |
 | `track(*points, width=None, layer="F.Cu", bend=None)` | Draws a run through pad names and (x, y) positions. The net comes from the pads; pads of two nets in one run are refused, and so is a pad with no copper on the layer. `bend="straight"` or `"diagonal"` joins points with a 45-degree corner and says which piece comes first. |
 | `via(position_or_pad, net=None, size=None, drill=None, tenting=None, filled=None, capped=None)` | Adds a through via. A position needs `net`. `tenting` is `both`, `front`, `back` or `none`; `filled=True, capped=True` mark a via in a pad. |
 | `near("U1.7", direction, distance)` | Returns the position that far from a pad, for a track end or a via. |
@@ -251,11 +252,64 @@ To compare copies made another way, such as with `layout.save(path)`, pass
 them to `pcb_layout.py --compare`. Delete the `candidates` folder once the
 choice is made.
 
+## A new board
+
+When the project has no board yet, create an empty one with its copper layer
+count and thickness, then bring the parts in from the schematic:
+
+```python
+from pcblayout import new_board
+
+new_board("motor.kicad_pcb", copper_layers=4, thickness=1.6)
+```
+
+Name the board after the project, `motor.kicad_pcb` beside
+`motor.kicad_pro`; `new_board` refuses another name when the folder holds a
+project, and it never overwrites a board. KiCad 10's Python cannot set the
+stackup, so the board has none. Set it in Board Setup under Physical
+Stackup when the fabrication needs one, such as for controlled impedance or
+a fabricator's named stackup ([JLCPCB](jlcpcb.md)).
+
+The `.kicad_pro` has two writers. It holds the schematic's settings next to
+the board's net classes and design rules. `new_board` creates one only when
+the folder has none, and the layout helper never writes it. KiCad's editor
+writes it on every save, and keeps keys it does not know. When a schematic
+tool writes the `.kicad_pro` after the board exists, check that the net
+classes and design rules still say what the board needs.
+
+## Custom footprints
+
+When no library footprint fits a part, make one in a project library and
+assign it in the schematic. Do not draw the part's pads on the board.
+
+1. Keep the footprint in `<project>.pretty` beside the project, and list that
+   folder in the project's `fp-lib-table` with the path
+   `${KIPRJMOD}/<project>.pretty`, so that the project carries it.
+2. Build it from the datasheet's land pattern: pads numbered like the
+   symbol's pins, a courtyard around pads and body on `F.CrtYd`, the body
+   outline and `${REFERENCE}` on `F.Fab`, and a silkscreen outline and
+   pin 1 mark that stay off the pads.
+3. Save it through KiCad's own file format. For the first footprint of a new
+   library, name the format: `pcbnew.FootprintSave` cannot tell the type of
+   an empty folder and fails.
+
+   ```python
+   import pcbnew
+
+   io = pcbnew.PCB_IO_MGR.FindPlugin(pcbnew.PCB_IO_MGR.KICAD_SEXP)
+   io.FootprintSave("motor.pretty", footprint)
+   ```
+
+4. Assign `motor:<name>` to the symbol and update the board from the
+   schematic. Then print the part with `pcb_layout.py board.kicad_pcb U7` and
+   compare its pads and courtyard with the datasheet before placing it.
+
 ## What it does not do
 
 - It does not choose a placement or a route. Every position is yours, stated
   relative to pads, parts and anchors where possible.
 - It creates no parts and no nets. Circuit changes belong in the schematic.
+- It sets no board stackup, because KiCad 10's Python cannot.
 - It moves a locked part only when the script names it in `move_locked`. A
   lock marks a fixed position.
 - A block's anchor must be on the front. Parts of the block may go to the
