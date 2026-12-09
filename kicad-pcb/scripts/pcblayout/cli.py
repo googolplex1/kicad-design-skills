@@ -13,9 +13,25 @@ import re
 import sys
 
 from .candidates import table
+from .geometry import turned_direction
 from .layout import Layout, PartInfo, natural
 from .tables import columns as _table
 from .view import view
+
+OWN_DIRECTIONS = ("right", "down", "left", "up")
+
+
+def turned(part: PartInfo) -> str:
+    """Return a line saying where a turned front part's own sides face on the board, or an empty string.
+
+    A block around the part as its anchor takes the part's own directions,
+    so this is where the block's directions point.
+    """
+    if part.side != "front" or part.rotation % 90 or not part.rotation % 360:
+        return ""
+    faces = [turned_direction(name, part.rotation) for name in OWN_DIRECTIONS]
+    return (f"\nTurned by {part.rotation:g}, its own right, down, left and up face {faces[0]}, {faces[1]}, "
+            f"{faces[2]} and {faces[3]} on the board; so do the directions of a block around it")
 
 
 def areas(layout: Layout, found: Sequence[PartInfo]) -> str:
@@ -83,7 +99,7 @@ def pads(layout: Layout, keys: Sequence[str]) -> str:
         blocks.append(
             f"{part.key} {part.footprint}: origin at ({part.x:.2f}, {part.y:.2f}), rotation {part.rotation:g}, "
             f"{part.side}\nAt rotation 0 its courtyard spans own x {box[0]:.2f} to {box[2]:.2f} and own y "
-            f"{box[1]:.2f} to {box[3]:.2f}\n" + _table(rows))
+            f"{box[1]:.2f} to {box[3]:.2f}{turned(part)}\n" + _table(rows))
     total = sum(layout.courtyard_area(key) for key in keys)
     blocks.append(f"Courtyards of {', '.join(keys)} together: {total:.2f} square mm")
     return "\n\n".join(blocks)

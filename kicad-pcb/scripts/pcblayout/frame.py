@@ -10,13 +10,21 @@ time it is used.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 from .geometry import Point, step, to_board, to_frame, turned_direction
 
 if TYPE_CHECKING:
     from .layout import Layout
+
+
+def _keys(parts: tuple[str | Iterable[str], ...]) -> list[str]:
+    """Return the part keys given one by one, in lists, or both, as ``add("C1", ["C2", "C3"])``."""
+    keys: list[str] = []
+    for part in parts:
+        keys.extend([part] if isinstance(part, str) else part)
+    return keys
 
 
 class Frame:
@@ -52,6 +60,14 @@ class Frame:
     def at(self, pad: str) -> Point:
         """Return where a pad such as ``U1.7`` is, in this frame."""
         return self.to_frame(self._layout.pad(pad).at)
+
+    def direction(self, direction: str) -> str:
+        """Return the board direction that one of the frame's directions points to now.
+
+        In a block whose anchor is turned by 90 degrees, ``direction("right")``
+        is ``up``: the anchor's own right side faces up on the board.
+        """
+        return self._direction(direction)
 
     def _direction(self, direction: str) -> str:
         """Return the board direction of one of the frame's directions."""
@@ -165,21 +181,22 @@ class Block(Frame):
         for key in keys:
             self._member(key)
         super().row(keys, x, y, direction, pitch, gap, rotation, side)
-        self.add(*keys)
+        self.add(keys)
 
-    def add(self, *keys: str) -> None:
-        """Add parts to the block without moving them.
+    def add(self, *parts: str | Iterable[str]) -> None:
+        """Add parts to the block without moving them, named one by one or in a list.
 
-        A part belongs to one block. A part that this script already added
-        to another block is refused; a part in another group from an
-        earlier run moves to this one.
+        ``add("J1", "C3")`` and ``add(["J1", "C3"])`` do the same. A part
+        belongs to one block. A part that this script already added to
+        another block is refused; a part in another group from an earlier
+        run moves to this one.
         """
-        for key in keys:
+        for key in _keys(parts):
             self._layout._join(key, self)
 
-    def remove(self, *keys: str) -> None:
-        """Take parts out of the block without moving them."""
-        for key in keys:
+    def remove(self, *parts: str | Iterable[str]) -> None:
+        """Take parts out of the block without moving them, named one by one or in a list."""
+        for key in _keys(parts):
             self._layout._leave(key, self)
 
     def parts(self) -> list[str]:

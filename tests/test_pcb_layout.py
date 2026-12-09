@@ -590,6 +590,21 @@ class BlockTests(unittest.TestCase):
         self.assertEqual(lines[2], "Courtyards of each block in square mm: ic 11.47")  # U1 6.91, C1 and C2 2.28 each
         self.assertIn("block", lines[5])
 
+    def test_a_turned_anchor_says_where_its_directions_face(self) -> None:
+        layout = Layout(self.board)
+        ic = layout.block("ic", "U1", 20, 22, rotation=90)
+        self.assertEqual([ic.direction(d) for d in ("right", "down", "left", "up")], ["up", "right", "down", "left"])
+        ic.beside("C2", "U1.4", "right")  # U1's own right faces up on the board
+        self.assertLess(layout.part("C2").box[3], layout.part("U1").box[1])
+        ic.add(["C1", "R3"])
+        ic.remove(["R3"])
+        self.assertEqual(ic.parts(), ["U1", "C1", "C2"])
+        self.save(layout)
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main([str(self.board), "U1"]), 0)
+        self.assertIn("Turned by 90, its own right, down, left and up face up, right, down and left on the board; "
+                      "so do the directions of a block around it", out.getvalue().splitlines())
+
     def test_block_refuses_what_would_confuse_it(self) -> None:
         layout = Layout(self.board)
         ic = layout.block("ic", "U1")

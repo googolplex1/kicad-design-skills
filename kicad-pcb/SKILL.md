@@ -80,7 +80,9 @@ layout.save()                                          # prints overlaps and the
   placement on the board can be measured; a careful one in your head cannot.
 - Make each functional block a block around its anchor part, and give its
   parts and copper positions in the anchor's own coordinates. Moving or
-  turning the block is then one edit.
+  turning the block is then one edit. Its directions are the anchor's own
+  too: with the anchor at rotation 90, the block's `right` faces up on the
+  board.
 - Never work out where a pad is or what a rotation does. Name the pad, as in
   `U1.7`, and let the helper put parts beside pads, at edges and in rows.
 - Never check a collision, a clearance or a missing connection by reasoning.

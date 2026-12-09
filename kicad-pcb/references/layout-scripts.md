@@ -62,7 +62,9 @@ python scripts/pcb_check.py board.kicad_pcb --stage placement
 The second form also shows each part as it lies at rotation 0: where its
 courtyard and pads are around its origin. A connector whose courtyard reaches
 further to one side than its pads has its body or opening there. The `own x`
-and `own y` of an anchor's pads are the coordinates of its block. The last
+and `own y` of an anchor's pads are the coordinates of its block. For a part
+turned on the front, a line says where its own sides face on the board,
+which is where the directions of a block around it point. The last
 line adds up the courtyard areas of the named parts, for example of the parts
 meant to sit under a shield can, to compare with the can's inner area.
 
@@ -177,10 +179,12 @@ buck.via(buck.near("C11.2", "down", 0.96), net="GND")
 - A part placed in a block always has a stated rotation, 0 by default, so
   that turning the anchor turns the part with it.
 - Directions in `beside` and `row` need an anchor turned by a multiple of
-  90 degrees.
-- Parts placed through a block join it. `add(parts)` takes in parts placed
-  otherwise, such as a connector placed with `at_edge`, and `remove(parts)`
-  lets them go. A part belongs to one block.
+  90 degrees. They are the anchor's own directions, so they turn with it;
+  see [A turned anchor](#a-turned-anchor).
+- Parts placed through a block join it. `add("J1", "C3")` or
+  `add(["J1", "C3"])` takes in parts placed otherwise, such as a connector
+  placed with `at_edge`, and `remove` lets them go the same way. A part
+  belongs to one block.
 - The group stays on the board after the script ends. The linter reports
   its ratsnest per block, and KiCad's editor moves the group as one.
 - The group holds parts only. Re-run `route.py` after moving a block in the
@@ -190,6 +194,30 @@ A block turns as a whole, and its own connections stay routed. Its links to
 the rest of the board and its neighbours do not turn with it: zones and
 tracks drawn outside the block keep their place. `save()` reports what that
 breaks.
+
+### A turned anchor
+
+With the anchor at rotation 0, a block's directions are the board's. Once
+the anchor turns, they turn with it, and a direction written in the block no
+longer names the side it names on the board. With U2 at rotation 90:
+
+```python
+buck = layout.block("buck", "U2", 40, 30, rotation=90)
+buck.beside("L1", "U2.5", "right")  # U2's own right faces up: L1 goes ABOVE U2 on the board
+buck.place("C3", 0, 4)              # 4 mm along U2's own y, which points right: C3 is right of U2
+buck.direction("right")             # returns "up"
+```
+
+| Anchor rotation | Block `right` faces | `down` faces | `left` faces | `up` faces |
+| --- | --- | --- | --- | --- |
+| 0 | right | down | left | up |
+| 90 | up | right | down | left |
+| 180 | left | up | right | down |
+| 270 | down | left | up | right |
+
+To put a part on a given side of the board, look up the block direction
+that faces it, or ask: `pcb_layout.py board.kicad_pcb U2` prints where a
+turned part's own sides face. Then check the result with `--view`.
 
 ## Comparing candidates
 
