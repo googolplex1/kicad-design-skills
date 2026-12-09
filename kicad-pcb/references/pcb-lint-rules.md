@@ -23,6 +23,7 @@ recording a reason are in [PCB linter and check command](pcb-lint.md).
 | RT006 | readability | A right-angle corner on a signal net (info) | Use two 45° bends when you next touch the route; do not reroute for it alone |
 | RT007 | electrical | A fast track near the board edge | Move it inward, over reference copper |
 | RT008 | electrical | A decoupling capacitor whose ground pad has no ground via nearby, no ground pour and no direct track to its IC's ground pin | Add a ground via at the capacitor pad |
+| RT009 | readability | A straight track piece of at least `off_angle_mm` that runs off the 0, 45 and 90 degree directions, unless it stays inside a pad or follows a part turned off those directions (info by default) | Redraw the piece as straight and 45-degree pieces |
 | PW001 | electrical | A wide supply track that changes layer through a single via (info by default) | Use at least two vias, more where the current needs them |
 | MF001 | manufacturing | A small passive whose pads are connected unequally: one in a solid pour, or tracks of very different widths | Use a thermal relief, or matching track widths at the pads |
 | MF002 | manufacturing | An Edge.Cuts outline that is not closed, with a gap or a loose line | Close the outline; draw a slot as a closed shape of the slot's width |

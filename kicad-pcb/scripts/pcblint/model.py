@@ -196,6 +196,7 @@ class Config:
     detour_min_excess_mm: float = 3.0
     escape_mm: float = 1.5
     jog_mm: float = 0.25
+    off_angle_mm: float = 0.2
     sample_mm: float = 0.25
     launch_mm: float = 0.6
     reference_gap_mm: float = 2.0

@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -251,6 +252,22 @@ class RoutingTests(unittest.TestCase):
     def test_long_detour_is_reported(self) -> None:
         board = self.board(track("N", 0.5, 0, 0.5, 8), track("N", 0.5, 8, 9.5, 8), track("N", 9.5, 8, 9.5, 0))
         self.assertEqual(rules(routing.check_detours(board, self.config)), ["RT002"])
+
+    def test_pieces_off_the_45_degree_directions_are_reported(self) -> None:
+        on_grid = self.board(track("N", 0.5, 0, 3, 0), track("N", 3, 0, 5, -2), track("N", 5, -2, 5, 3))
+        self.assertEqual(routing.check_off_angle(on_grid, self.config), [])
+        slanted = self.board(track("N", 0.5, 0, 9.5, -3))  # 18 degrees
+        (found,) = routing.check_off_angle(slanted, self.config)
+        self.assertEqual((found.rule, found.subjects), ("RT009", ("N", "F.Cu")))
+        self.assertIn("at 18°", found.message)
+        self.assertEqual(registry.RULES["RT009"].severity, "info")
+        short = self.board(track("N", 0.5, 0, 0.6, -0.1), track("N", 0.6, -0.1, 0.65, -0.12))  # 45 and 22 degrees
+        self.assertEqual(routing.check_off_angle(short, self.config), [])
+        inside = self.board(track("N", 0.4, 0.1, 0.6, -0.1), track("N", 0.4, -0.2, 0.6, 0.0))  # within R1's pad
+        self.assertEqual(routing.check_off_angle(inside, self.config), [])
+        turned = Board((part("U1", 0, 0, ("A", "N"), rotation=30, footprint="QFN"),),
+                       (track("N", 0.5, 0, 0.5 + 2 * math.cos(math.radians(30)), -2 * math.sin(math.radians(30))),))
+        self.assertEqual(routing.check_off_angle(turned, self.config), [])  # in line with its turned part
 
 
 class FastSignalTests(unittest.TestCase):

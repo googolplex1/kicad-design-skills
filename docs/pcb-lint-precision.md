@@ -51,5 +51,10 @@ How far to trust it:
   (offsets of micrometres, mergeable pieces) were never worth a look in the
   sample. Both have since been removed.
 
+RT009, added on 2026-12-09 after a user's review found off-angle traces that
+no check reported, is not labelled yet and defaults to info. On the corpus
+it reported 59 pieces on 6 of 26 boards, 35 of them on one board. A project
+that wants it enforced sets `RT009 = "warning"` under `[severity]`.
+
 Rerun the sample and the labels after changing a rule; see
 [tools/label_findings.py](../tools/label_findings.py).

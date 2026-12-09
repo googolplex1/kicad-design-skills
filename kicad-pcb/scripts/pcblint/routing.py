@@ -1,4 +1,4 @@
-"""Routing rules RT001-RT008 and PW001."""
+"""Routing rules RT001-RT009 and PW001."""
 
 from __future__ import annotations
 
@@ -142,6 +142,44 @@ def check_routing_geometry(board: Board, config: Config) -> list[Finding]:
                 f"{t.net} on {t.layer} has a {t.length:.3f} mm {shape} between two bends",
                 (t.x1 + t.x2) / 2, (t.y1 + t.y2) / 2,
             ))
+    return findings
+
+
+ANGLE_TOLERANCE = 1.0  # degrees off the 45-degree grid that still count as on it
+
+
+def _off_grid(angle: float) -> float:
+    """Return how many degrees an angle lies from the nearest multiple of 45 degrees."""
+    rest = angle % 45.0
+    return min(rest, 45.0 - rest)
+
+
+def check_off_angle(board: Board, config: Config) -> list[Finding]:
+    """RT009: straight track pieces run at 0, 45 or 90 degrees.
+
+    Arcs, pieces shorter than ``off_angle_mm`` and pieces that stay inside
+    one pad pass. So does a piece in line with a part that is itself turned
+    off the grid, at one of whose pads it ends.
+    """
+    findings = []
+    for t in board.tracks:
+        chord = distance(t.x1, t.y1, t.x2, t.y2)
+        if chord < config.off_angle_mm or t.length - chord > 1e-3:  # short, or an arc
+            continue
+        angle = math.degrees(math.atan2(t.y1 - t.y2, t.x2 - t.x1)) % 180.0  # counter-clockwise on screen
+        if _off_grid(angle) <= ANGLE_TOLERANCE:
+            continue
+        reached = [(fp, p) for fp in board.footprints for p in fp.pads if p.net == t.net and t.layer in p.layers
+                   and (point_in_rect(t.x1, t.y1, p.bbox) or point_in_rect(t.x2, t.y2, p.bbox))]
+        if any(point_in_rect(t.x1, t.y1, p.bbox) and point_in_rect(t.x2, t.y2, p.bbox) for _, p in reached):
+            continue
+        if any(_off_grid(angle - fp.rotation) <= ANGLE_TOLERANCE for fp, _ in reached):
+            continue
+        findings.append(Finding(
+            "RT009", "warning", (t.net, t.layer),
+            f"{t.net} on {t.layer} runs {chord:.2f} mm at {angle:.0f}°, off the 0, 45 and 90 degree directions",
+            (t.x1 + t.x2) / 2, (t.y1 + t.y2) / 2,
+        ))
     return findings
 
 

@@ -40,6 +40,7 @@ detour_ratio = 1.6          # RT002: routed length divided by direct distance
 detour_min_excess_mm = 3.0  # RT002: smallest extra length worth reporting
 escape_mm = 1.5             # RT001: longest narrow section accepted into a pad
 jog_mm = 0.25               # RT003: longest piece counted as a jog
+off_angle_mm = 0.2          # RT009: shortest off-angle piece reported
 sample_mm = 0.25            # RT004, RT007: spacing of points checked along a track
 launch_mm = 0.6             # RT004, RT005, RT007: area around own pads and vias left unchecked
 reference_gap_mm = 2.0      # RT004: longest run over a gap in the reference copper
