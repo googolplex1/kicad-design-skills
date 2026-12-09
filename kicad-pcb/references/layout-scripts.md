@@ -130,7 +130,7 @@ command, `pads()`, `nets()` and `unrouted()` print these names.
 | `frame(x, y, rotation=0)` | Returns a frame: the calls of a block, measured from a fixed point, without a group. |
 | `compare(board, build, stage="placement", config=None, move_locked=False, **option)` | A function of the package, not a layout call: builds one [candidate](#comparing-candidates) per value of the one option and prints their table. |
 | `new_board(board, copper_layers=2, thickness=1.6)` | A function of the package: creates an empty board with that many copper layers and that thickness in mm. See [A new board](#a-new-board). |
-| `track(*points, width=None, layer="F.Cu", bend=None)` | Draws a run through pad names and (x, y) positions. The net comes from the pads; pads of two nets in one run are refused, and so is a pad with no copper on the layer. `bend="straight"` or `"diagonal"` joins points with a 45-degree corner and says which piece comes first. |
+| `track(*points, width=None, layer="F.Cu", bend="auto", corners="cut")` | Draws a run through pad names and (x, y) positions. The net comes from the pads; pads of two nets in one run are refused, and so is a pad with no copper on the layer. Every piece runs at 0, 45 or 90 degrees: `bend="auto"` splits a step between two points into straight halves around a 45-degree piece, with a short remainder at the pad or via end; `"straight"` or `"diagonal"` says which piece comes first; `"direct"` draws any angle. With `corners="cut"`, `save()` cuts the run's right angles to 45 degrees, except at corners where other copper joins; see [Corners](#corners). |
 | `via(position_or_pad, net=None, size=None, drill=None, tenting=None, filled=None, capped=None)` | Adds a through via. A position needs `net`. `tenting` is `both`, `front`, `back` or `none`; `filled=True, capped=True` mark a via in a pad. |
 | `near("U1.7", direction, distance)` | Returns the position that far from a pad, for a track end or a via. |
 | `zone(net, layer, points, priority=0, clearance=None, name=None, pads=None, min_width=None, thermal_gap=None, spoke_width=None, remove_islands=None)` | Adds a copper zone. Settings not given come from `zone_defaults()`, then from the board's default zone settings. `pads` is `solid`, `thermal` or `none`. |
@@ -222,6 +222,22 @@ buck.direction("right")             # returns "up"
 To put a part on a given side of the board, look up the block direction
 that faces it, or ask: `pcb_layout.py board.kicad_pcb U2` prints where a
 turned part's own sides face. Then check the result with `--view`.
+
+## Corners
+
+`track()` draws each piece at 0, 45 or 90 degrees, so name the points that
+matter, such as pads, vias and the corners of a detour, and let it split the
+steps between them. RT009 reports pieces at other angles.
+
+Right angles are cut to 45 degrees when the board is saved, not when the
+track is drawn. Only then does the helper know every place where other
+copper joins a run. A corner where another track ends, or a via or pad sits,
+stays square. A run whose cut would move its path away from a track that ends
+on it, as at a T-junction, keeps all its points, and `save()` says how many
+runs did. The cut is about twice the track width. Where two cuts would leave
+a piece shorter than 0.3 mm between them, a Z-shape becomes one 45-degree
+piece, so no jog is left for RT003. Give `corners="keep"` for a run whose
+right angles are deliberate.
 
 ## Pours
 

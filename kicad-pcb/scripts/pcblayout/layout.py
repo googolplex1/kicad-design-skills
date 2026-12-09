@@ -31,7 +31,8 @@ import re
 from typing import Any
 
 from .frame import Block, Frame
-from .geometry import Point, Rect, TURNS, segment_meets_box, segments_cross, step, with_corners
+from .geometry import (Point, Rect, TURNS, chamfered, deduplicated, octilinear, on_path, same, segment_meets_box,
+                       segments_cross, step, with_corners)
 
 SIDES = ("front", "back")
 MIN_KICAD = 10
@@ -114,6 +115,17 @@ class Connection:
     def length(self) -> float:
         """Return the straight distance between the two pads."""
         return math.dist(self.start, self.end)
+
+
+@dataclass
+class _Run:
+    """A run that ``track()`` drew and ``save()`` may cut corners of: its tracks, points, width, layer and net."""
+
+    tracks: list[Any]
+    points: list[Point]
+    width: float
+    layer: Any
+    net: Any
 
 
 def natural(key: str) -> tuple[str, int, str]:
@@ -229,6 +241,7 @@ class Layout:
         self._joined: dict[str, str] = {}  # part key -> the block this script added it to
         self._zone_defaults: dict[str, Any] = {}
         self._wide_zones: list[str] = []  # zones this script drew with KiCad's 0.5 mm default clearance
+        self._runs: list[_Run] = []  # runs whose right-angle corners save() cuts
         if isinstance(move_locked, bool):
             self._move_locked, self._unlocked = move_locked, frozenset[str]()
         else:
@@ -695,7 +708,7 @@ class Layout:
         return self._copper[name]
 
     def track(self, *points: str | Point, width: float | None = None, layer: str = "F.Cu",
-              net: str | None = None, bend: str | None = None) -> None:
+              net: str | None = None, bend: str | None = "auto", corners: str = "cut") -> None:
         """Draw a run of straight tracks through the points, on one layer.
 
         A point is a pad name such as ``U1.7`` or an (x, y) position. The net
@@ -703,19 +716,27 @@ class Layout:
         and so is a pad without copper on ``layer``. A run without any pad
         needs ``net``. Without ``width``, the net class's track width applies.
 
-        Without ``bend``, each point joins the next in one straight line.
-        With ``bend``, two points that do not share a horizontal, vertical or
-        45-degree line are joined by two pieces with a 45-degree corner:
-        ``"straight"`` draws the horizontal or vertical piece first,
-        ``"diagonal"`` the 45-degree piece.
+        ``bend`` says how two points that do not share a horizontal, vertical
+        or 45-degree line are joined. ``"auto"`` puts a 45-degree piece
+        between two straight halves, or a short remainder at the pad or via
+        end; ``"straight"`` draws the horizontal or vertical piece first,
+        ``"diagonal"`` the 45-degree piece; ``"direct"`` (or None) draws one
+        straight line at whatever angle.
+
+        With ``corners="cut"``, ``save()`` cuts the run's right-angle corners
+        to 45 degrees, except where other copper joins the run at a corner;
+        ``"keep"`` keeps them.
         """
-        self._draw_track(list(points), width, layer, net, bend, None)
+        self._draw_track(list(points), width, layer, net, bend, None, corners)
 
     def _draw_track(self, points: Sequence[str | Point], width: float | None, layer: str, net: str | None,
-                    bend: str | None, frame: Frame | None) -> None:
-        """Draw a run of tracks; with a frame, 45-degree corners follow the frame's axes."""
-        if bend not in (None, "straight", "diagonal"):
-            raise ValueError(f"unknown bend {bend!r}; use straight or diagonal")
+                    bend: str | None, frame: Frame | None, corners: str = "cut") -> None:
+        """Draw a run of tracks; with a frame, 45-degree pieces follow the frame's axes."""
+        bend = "direct" if bend is None else bend
+        if bend not in ("auto", "straight", "diagonal", "direct"):
+            raise ValueError(f"unknown bend {bend!r}; use auto, straight, diagonal or direct")
+        if corners not in ("cut", "keep"):
+            raise ValueError(f"unknown corners {corners!r}; use cut or keep")
         if len(points) < 2:
             raise ValueError("a track needs at least two points")
         layer_id = self._layer(layer)
@@ -737,15 +758,17 @@ class Layout:
             raise ValueError("a track between positions needs net=...; name a pad or give the net")
         item = self._net(next(iter(nets)))
         size = self._kicad.FromMM(width) if width is not None else self._netclass(item).GetTrackWidth()
-        if bend is not None and frame is None:
-            places = with_corners(places, bend == "diagonal")
-        elif bend is not None and frame is not None:
-            local = [frame.to_frame(p) for p in places]
+        if bend != "direct":
+            ends = [p for point, p in zip(points, places) if isinstance(point, str)]
+            ends += self._via_spots(str(item.GetNetname()))
+            local = [frame.to_frame(p) for p in places] if frame is not None else list(places)
+            spots = [frame.to_frame(p) for p in ends] if frame is not None else ends
+            shaped = octilinear(local, spots) if bend == "auto" else with_corners(local, bend == "diagonal")
             board = dict(zip(local, places))
-            places = [board.get(p) or frame.to_board(p) for p in with_corners(local, bend == "diagonal")]
+            places = [board.get(p) or (frame.to_board(p) if frame is not None else p) for p in shaped]
+        places = deduplicated(places)
+        drawn = []
         for start, end in pairwise(places):
-            if start == end:
-                continue
             track = self._kicad.PCB_TRACK(self._board)
             track.SetStart(self._point(*start))
             track.SetEnd(self._point(*end))
@@ -753,6 +776,9 @@ class Layout:
             track.SetLayer(layer_id)
             track.SetNet(item)
             self._board.Add(track)
+            drawn.append(track)
+        if corners == "cut" and len(places) > 2:
+            self._runs.append(_Run(drawn, places, _mm(size), layer_id, item))
 
     def via(self, at: str | Point, net: str | None = None, size: float | None = None, drill: float | None = None,
             tenting: str | None = None, filled: bool | None = None, capped: bool | None = None) -> None:
@@ -830,7 +856,56 @@ class Layout:
         doomed = [item for item in self._board.GetTracks() if wanted is None or str(item.GetNetname()) in wanted]
         for item in doomed:
             self._board.Delete(item)  # Remove() leaves pcbnew's Python objects unusable
+        self._runs = [run for run in self._runs if wanted is not None and str(run.net.GetNetname()) not in wanted]
         return len(doomed)
+
+    def _via_spots(self, net: str) -> list[Point]:
+        """Return the positions of a net's vias."""
+        return [(_mm(v.GetPosition().x), _mm(v.GetPosition().y)) for v in self._board.GetTracks()
+                if v.GetClass() == "PCB_VIA" and str(v.GetNetname()) == net]
+
+    def _cut_corners(self) -> int:
+        """Cut the right-angle corners of the runs drawn with ``corners="cut"``; return how many runs kept theirs.
+
+        A corner stays where other copper of the net joins the run on its
+        layer: another track's end, a via or a pad. A run keeps all its
+        points when a cut would take its path away from another track that
+        ends on it, as at a T-junction.
+        """
+        kept = 0
+        runs, self._runs = self._runs, []
+        for run in runs:
+            own = {str(track.m_Uuid.AsString()) for track in run.tracks}
+            net = str(run.net.GetNetname())
+            others: list[Point] = []
+            for item in self._board.GetTracks():
+                if str(item.GetNetname()) != net or str(item.m_Uuid.AsString()) in own:
+                    continue
+                if item.GetClass() == "PCB_VIA":
+                    others.append((_mm(item.GetPosition().x), _mm(item.GetPosition().y)))
+                elif item.GetLayer() == run.layer:
+                    others += [(_mm(item.GetStart().x), _mm(item.GetStart().y)),
+                               (_mm(item.GetEnd().x), _mm(item.GetEnd().y))]
+            pads = [(_mm(p.GetPosition().x), _mm(p.GetPosition().y)) for fp in self._board.GetFootprints()
+                    for p in fp.Pads() if str(p.GetNetname()) == net and p.IsOnLayer(run.layer)]
+            cut = chamfered(run.points, run.width, others + pads)
+            if len(cut) == len(run.points) and all(same(a, b) for a, b in zip(cut, run.points)):
+                continue
+            ends = (run.points[0], run.points[-1])
+            if any(on_path(p, run.points) and not on_path(p, cut) for p in others if not any(same(p, e) for e in ends)):
+                kept += 1
+                continue
+            for track in run.tracks:
+                self._board.Delete(track)
+            for start, end in pairwise(cut):
+                track = self._kicad.PCB_TRACK(self._board)
+                track.SetStart(self._point(*start))
+                track.SetEnd(self._point(*end))
+                track.SetWidth(self._kicad.FromMM(run.width))
+                track.SetLayer(run.layer)
+                track.SetNet(run.net)
+                self._board.Add(track)
+        return kept
 
     # Outline, zones and markings
 
@@ -1244,6 +1319,7 @@ class Layout:
         unrouted, each is listed with what lies between its pads.
         """
         target = Path(path) if path is not None else self.path
+        joined = self._cut_corners()
         if refill:
             self._kicad.ZONE_FILLER(self._board).Fill(self._board.Zones())
         self._board.BuildConnectivity()
@@ -1259,6 +1335,9 @@ class Layout:
             print(f"  problem: {problem}")
         if len(found) > SHOWN_PROBLEMS:
             print(f"  and {len(found) - SHOWN_PROBLEMS} more")
+        if joined:
+            print(f"  note: {joined} run{'s' if joined > 1 else ''} kept right-angle corners: another track ends on "
+                  "the run where a 45-degree cut would move it")
         if self._wide_zones:
             named = ", ".join(self._wide_zones[:5]) + (f" and {len(self._wide_zones) - 5} more"
                                                        if len(self._wide_zones) > 5 else "")

@@ -105,9 +105,9 @@ class Frame:
         return (round(x + dx * distance, 6), round(y + dy * distance, 6))
 
     def track(self, *points: str | Point, width: float | None = None, layer: str = "F.Cu",
-              net: str | None = None, bend: str | None = None) -> None:
-        """Draw a run as ``Layout.track`` does; positions and 45-degree corners are in this frame."""
-        self._layout._draw_track([self._point(p) for p in points], width, layer, net, bend, self)
+              net: str | None = None, bend: str | None = "auto", corners: str = "cut") -> None:
+        """Draw a run as ``Layout.track`` does; positions and 45-degree pieces are in this frame."""
+        self._layout._draw_track([self._point(p) for p in points], width, layer, net, bend, self, corners)
 
     def via(self, at: str | Point, net: str | None = None, size: float | None = None, drill: float | None = None,
             **options: Any) -> None:

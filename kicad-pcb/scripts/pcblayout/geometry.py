@@ -94,6 +94,130 @@ def with_corners(places: Sequence[Point], diagonal_first: bool) -> list[Point]:
     return run
 
 
+SAME_MM = 0.01  # points this close are one point when runs are joined and corners cut
+STUB_MM = 0.25  # a straight remainder shorter than this goes at the run's pad or via end
+LEG_MM = 0.3  # the shortest straight piece left between two cut corners; a shorter one reads as a jog
+
+
+def same(a: Point, b: Point) -> bool:
+    """Return whether two points are one point, within ``SAME_MM``."""
+    return abs(a[0] - b[0]) < SAME_MM and abs(a[1] - b[1]) < SAME_MM
+
+
+def on_path(point: Point, path: Sequence[Point]) -> bool:
+    """Return whether a point lies on a path of straight pieces, within ``SAME_MM``."""
+    for (ax, ay), (bx, by) in zip(path, path[1:]):
+        dx, dy = bx - ax, by - ay
+        length = dx * dx + dy * dy
+        t = 0.0 if length == 0 else max(0.0, min(1.0, ((point[0] - ax) * dx + (point[1] - ay) * dy) / length))
+        if math.hypot(ax + t * dx - point[0], ay + t * dy - point[1]) < SAME_MM:
+            return True
+    return False
+
+
+def octilinear(places: Sequence[Point], ends: Sequence[Point]) -> list[Point]:
+    """Return a run's points with each off-angle step split into pieces at 0, 45 and 90 degrees.
+
+    A step puts its 45-degree piece between two straight halves. Where the
+    straight remainder would be a stub shorter than ``STUB_MM``, it goes at
+    the step's end that is a pad or via (``ends``) or the run's end, and a
+    small sideways step takes its 45-degree piece at that end.
+    """
+    run = [places[0]]
+    last = len(places) - 1
+    for index in range(1, len(places)):
+        a, b = run[-1], places[index]
+        a_end = index == 1 or any(same(a, e) for e in ends)
+        b_end = index == last or any(same(b, e) for e in ends)
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        ax, ay = abs(dx), abs(dy)
+        if ax < SAME_MM or ay < SAME_MM or abs(ax - ay) < SAME_MM:
+            run.append(b)
+            continue
+        slant = min(ax, ay)
+        diagonal = (math.copysign(slant, dx), math.copysign(slant, dy))
+        straight = (math.copysign(ax - slant, dx), 0.0) if ax > ay else (0.0, math.copysign(ay - slant, dy))
+        if max(ax, ay) - slant < STUB_MM:
+            first = straight if a_end or not b_end else diagonal
+        elif slant * math.sqrt(2) < 2 * STUB_MM and (a_end or b_end):
+            first = straight if b_end else diagonal
+        else:
+            half = (round(a[0] + straight[0] / 2, PRECISION), round(a[1] + straight[1] / 2, PRECISION))
+            run += [half, (round(half[0] + diagonal[0], PRECISION), round(half[1] + diagonal[1], PRECISION)), b]
+            continue
+        run += [(round(a[0] + first[0], PRECISION), round(a[1] + first[1], PRECISION)), b]
+    return run
+
+
+def deduplicated(points: Sequence[Point]) -> list[Point]:
+    """Return the points without a point that repeats the one before it."""
+    out = [points[0]]
+    out += [p for previous, p in zip(points, points[1:]) if not same(p, previous)]
+    return out
+
+
+def chamfered(points: Sequence[Point], width: float, keep: Sequence[Point]) -> list[Point]:
+    """Return a run with its right-angle corners cut to 45 degrees, except at the points in ``keep``.
+
+    ``keep`` holds where other copper joins the run, which a cut would move
+    the corner away from. A cut is about twice the track width, at most 45 %
+    of either piece. Where two cuts would leave less than ``LEG_MM`` between
+    them, a Z-shape becomes one 45-degree piece and a U-shape keeps
+    ``LEG_MM``. A run without a corner to cut comes back as it was; a cut run
+    loses the points in the middle of its straight pieces, except those in
+    ``keep``.
+    """
+    original = list(points)
+    points = [original[0]]
+    for p, b in zip(original[1:], original[2:]):
+        a = points[-1]
+        straight_on = abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) < 1e-6 \
+            and (p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1]) > 0
+        if not straight_on or any(same(p, k) for k in keep):
+            points.append(p)
+    points.append(original[-1])
+    n = len(points)
+    cut = [0.0] * n
+    turn = [0.0] * n
+    for i in range(1, n - 1):
+        a, p, b = points[i - 1], points[i], points[i + 1]
+        u, v = (p[0] - a[0], p[1] - a[1]), (b[0] - p[0], b[1] - p[1])
+        lu, lv = math.hypot(*u), math.hypot(*v)
+        if lu < SAME_MM or lv < SAME_MM or abs(u[0] * v[0] + u[1] * v[1]) / (lu * lv) > 0.05 \
+                or any(same(p, k) for k in keep):
+            continue
+        cut[i] = min(max(0.35, 2.0 * width), 0.45 * lu, 0.45 * lv)
+        turn[i] = u[0] * v[1] - u[1] * v[0]
+    meet: set[int] = set()  # corners i whose cut meets the cut of corner i + 1 in one 45-degree piece
+    for i in range(1, n - 2):
+        if cut[i] and cut[i + 1]:
+            leg = math.dist(points[i], points[i + 1])
+            if leg - cut[i] - cut[i + 1] < LEG_MM:
+                if turn[i] * turn[i + 1] < 0:
+                    cut[i] = cut[i + 1] = leg / 2
+                    meet.add(i)
+                else:
+                    cut[i] = cut[i + 1] = max(0.0, min(cut[i], cut[i + 1], (leg - LEG_MM) / 2))
+    if all(c < 0.08 for c in cut):
+        return original
+    out = [points[0]]
+    for i in range(1, n - 1):
+        p = points[i]
+        if cut[i] < 0.08:
+            out.append(p)
+            continue
+        a, b = points[i - 1], points[i + 1]
+        lu, lv = math.dist(a, p), math.dist(p, b)
+        if i - 1 not in meet:
+            out.append((round(p[0] - (p[0] - a[0]) / lu * cut[i], PRECISION),
+                        round(p[1] - (p[1] - a[1]) / lu * cut[i], PRECISION)))
+        if i not in meet:
+            out.append((round(p[0] + (b[0] - p[0]) / lv * cut[i], PRECISION),
+                        round(p[1] + (b[1] - p[1]) / lv * cut[i], PRECISION)))
+    out.append(points[-1])
+    return deduplicated(out)
+
+
 def segment_meets_box(start: Point, end: Point, box: Rect) -> bool:
     """Return whether the straight segment from ``start`` to ``end`` touches or crosses a box."""
     t0, t1 = 0.0, 1.0

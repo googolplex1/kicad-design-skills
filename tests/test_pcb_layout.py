@@ -40,6 +40,24 @@ class CornerTests(unittest.TestCase):
         run = [(0.0, 0.0), (4.0, 0.0), (6.0, 2.0), (6.0, 9.0)]
         self.assertEqual(_with_corners(run, diagonal_first=True), run)
 
+    def test_auto_bend_puts_the_45_degree_piece_between_straight_halves_or_a_stub_at_the_pad(self) -> None:
+        self.assertEqual(geometry.octilinear([(0, 0), (6, 2)], []), [(0, 0), (2.0, 0.0), (4.0, 2.0), (6, 2)])
+        # 0.1 mm of straight remainder is a stub: it goes at the pad end, here the start
+        self.assertEqual(geometry.octilinear([(0, 0), (2.1, 2)], [(0, 0)]), [(0, 0), (0.1, 0.0), (2.1, 2)])
+        self.assertEqual(geometry.octilinear([(0, 0), (3, 0), (3, 3)], []), [(0, 0), (3, 0), (3, 3)])
+
+    def test_right_angles_are_cut_except_where_other_copper_joins(self) -> None:
+        corner = [(0.0, 0.0), (5.0, 0.0), (5.0, 5.0)]
+        self.assertEqual(geometry.chamfered(corner, 0.2, []), [(0.0, 0.0), (4.6, 0.0), (5.0, 0.4), (5.0, 5.0)])
+        self.assertEqual(geometry.chamfered(corner, 0.2, [(5.0, 0.0)]), corner)
+        z = [(0.0, 0.0), (5.0, 0.0), (5.0, 0.5), (10.0, 0.5)]  # a short middle piece: one 45-degree piece
+        self.assertEqual(geometry.chamfered(z, 0.2, []), [(0.0, 0.0), (4.75, 0.0), (5.25, 0.5), (10.0, 0.5)])
+        u = [(0.0, 0.0), (5.0, 0.0), (5.0, 0.8), (0.0, 0.8)]  # a U keeps a straight piece between its cuts
+        cut = geometry.chamfered(u, 0.2, [])
+        self.assertAlmostEqual(math.dist(cut[2], cut[3]), geometry.LEG_MM)
+        diagonal = [(0.0, 0.0), (3.0, 0.0), (5.0, 2.0), (5.0, 6.0)]
+        self.assertEqual(geometry.chamfered(diagonal, 0.2, []), diagonal)  # no right angle: as it was
+
 
 class NewBoardTests(unittest.TestCase):
     """new_board in an empty temporary folder."""
@@ -173,13 +191,41 @@ class LayoutTests(unittest.TestCase):
         self.layout.track("R1.2", "R2.1", width=0.25)
         self.layout.track("R2.2", (25.0, 14.0), "TP1.1", bend="straight")
         board = self.saved()
-        mid = [t for t in board.tracks if t.net == "MID"]
-        self.assertEqual([(t.x1, t.y1, t.x2, t.y2, t.width, t.layer) for t in mid],
-                         [(20.75, 10.0, 19.35, 14.0, 0.25, "F.Cu")])
+        mid = [t for t in board.tracks if t.net == "MID"]  # 1.4 mm across, 4 mm down: straight, 45 degrees, straight
+        self.assertEqual(sorted((t.x1, t.y1, t.x2, t.y2, t.width, t.layer) for t in mid),
+                         [(19.35, 12.7, 19.35, 14.0, 0.25, "F.Cu"), (20.75, 10.0, 20.75, 11.3, 0.25, "F.Cu"),
+                          (20.75, 11.3, 19.35, 12.7, 0.25, "F.Cu")])
         test = [t for t in board.tracks if t.net == "TEST"]
         self.assertEqual(sorted((t.x1, t.y1, t.x2, t.y2) for t in test),
                          [(20.85, 14.0, 25.0, 14.0), (25.0, 14.0, 26.0, 14.0), (26.0, 14.0, 30.0, 10.0)])
         self.assertEqual({t.width for t in test}, {0.2})
+
+    def test_save_cuts_right_angles_unless_another_track_joins_the_corner(self) -> None:
+        def pieces(net: str) -> list[tuple[float, float, float, float]]:
+            return sorted((t.x1, t.y1, t.x2, t.y2) for t in self.saved().tracks if t.net == net)
+
+        self.layout.clear_tracks()
+        self.layout.track("R1.2", (20.75, 12.0), (19.35, 12.0), "R2.1", width=0.2)  # down, left, down
+        self.assertEqual(pieces("MID"), [(19.35, 12.4, 19.35, 14.0), (19.75, 12.0, 19.35, 12.4),  # cuts of 2 widths
+                                         (20.35, 12.0, 19.75, 12.0), (20.75, 10.0, 20.75, 11.6),
+                                         (20.75, 11.6, 20.35, 12.0)])
+        self.layout.clear_tracks()
+        self.layout.track("R1.2", (20.75, 12.0), (19.35, 12.0), "R2.1", width=0.2)
+        self.layout.track((20.75, 12.0), (22.0, 12.0), net="MID", width=0.2)  # a branch ends at the first corner
+        self.layout.track("R2.2", (20.85, 16.0), (25.0, 16.0), width=0.2, corners="keep")
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.layout.save()
+        self.assertIn((20.75, 10.0, 20.75, 12.0), pieces("MID"))  # the joined corner stays
+        self.assertIn((20.85, 14.0, 20.85, 16.0), pieces("TEST"))
+        self.assertEqual(out.getvalue().count("kept right-angle corners"), 0)
+        self.layout.track("R1.2", (23.0, 10.0), (23.0, 12.0), width=0.2)
+        self.layout.track((22.8, 9.0), (22.8, 10.0), net="MID", width=0.2)  # ends on it 0.2 mm before its corner
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.layout.save()
+        self.assertIn("1 run kept right-angle corners", out.getvalue())
+        self.assertIn((20.75, 10.0, 23.0, 10.0), pieces("MID"))
+        self.layout.track("R1.2", (25.0, 4.0), width=0.2, bend="direct")
+        self.assertIn((20.75, 10.0, 25.0, 4.0), pieces("MID"))
 
     def test_track_refuses_mixed_nets_missing_copper_and_missing_nets(self) -> None:
         cases = [
