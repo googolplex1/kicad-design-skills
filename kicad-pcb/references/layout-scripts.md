@@ -486,7 +486,8 @@ assign it in the schematic. Do not draw the part's pads on the board.
   back.
 - It draws straight tracks and through vias. Arcs, blind vias, differential
   pairs and length tuning are done in KiCad's editor.
-- Reference designators follow their part. `designator` moves one; review
-  the markings after placement.
+- It places no function markings, such as pin labels or polarity, by
+  itself. Reference designators follow their part; `place_designators`
+  places them all, `designator` moves one. Review the markings with `--silk`.
 - Its problem list is a quick aid, not a check. Stage completion is decided
   by the [check command](pcb-lint.md#the-check-command).
