@@ -119,6 +119,11 @@ class Frame:
         """Add a copper zone as ``Layout.zone`` does, with its corners in this frame."""
         self._layout.zone(net, layer, [self.to_board(p) for p in points], priority, clearance, **options)
 
+    def keepout(self, name: str, points: Sequence[Point], layers: Sequence[str] | None = None,
+                **kinds: bool) -> None:
+        """Add a keepout as ``Layout.keepout`` does, with its corners in this frame."""
+        self._layout.keepout(name, [self.to_board(p) for p in points], layers, **kinds)
+
     def text(self, text: str, x: float, y: float, layer: str = "F.SilkS", size: float = 1.0,
              rotation: float = 0.0, bold: bool = False) -> None:
         """Add a board text as ``Layout.text`` does, centred at (x, y) in this frame."""

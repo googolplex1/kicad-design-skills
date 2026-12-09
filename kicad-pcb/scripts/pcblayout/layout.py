@@ -23,6 +23,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+import fnmatch
 from itertools import pairwise
 import math
 from pathlib import Path
@@ -38,11 +39,17 @@ SHOWN_PROBLEMS = 20  # save() prints this many problems and counts the rest
 SHOWN_UNROUTED = 10  # save() lists the unrouted connections when there are no more than this many
 TENTING = {"both": (True, True), "front": (True, False), "back": (False, True), "none": (False, False)}
 SAMPLE_MM = 0.25  # spacing of the points at which an unrouted line is tested against zone copper
+KICAD_ZONE_CLEARANCE = 0.5  # mm; a new KiCad project's zone clearance, thermal gap and spoke width
+ZONE_SETTINGS = ("clearance", "pads", "min_width", "thermal_gap", "spoke_width", "remove_islands")
 
 
 @dataclass(frozen=True)
 class PadInfo:
-    """One pad as it is placed now: name such as ``U1.7``, net, centre and outline box in millimetres."""
+    """One pad as it is placed now: name such as ``U1.7``, net, centre and outline box in millimetres.
+
+    ``drill`` is the diameter of its hole, the larger size of a slot, or 0
+    for a pad without a hole.
+    """
 
     name: str
     net: str
@@ -50,6 +57,7 @@ class PadInfo:
     y: float
     box: Rect
     layers: tuple[str, ...]
+    drill: float = 0.0
 
     @property
     def at(self) -> Point:
@@ -219,6 +227,8 @@ class Layout:
         self._copper = {str(self._board.GetLayerName(lid)): lid for lid in self._board.GetEnabledLayers().CuStack()}
         self._blocks: dict[str, Block] = {}
         self._joined: dict[str, str] = {}  # part key -> the block this script added it to
+        self._zone_defaults: dict[str, Any] = {}
+        self._wide_zones: list[str] = []  # zones this script drew with KiCad's 0.5 mm default clearance
         if isinstance(move_locked, bool):
             self._move_locked, self._unlocked = move_locked, frozenset[str]()
         else:
@@ -278,8 +288,9 @@ class Layout:
         """Describe one pad of a footprint."""
         layers = tuple(name for name, lid in self._copper.items() if pad.IsOnLayer(lid))
         at = pad.GetPosition()
+        drill = pad.GetDrillSize() if pad.HasHole() else None
         return PadInfo(f"{self._key_of(fp)}.{label}", str(pad.GetNetname()), _mm(at.x), _mm(at.y),
-                       _rect(pad.GetBoundingBox()), layers)
+                       _rect(pad.GetBoundingBox()), layers, max(_mm(drill.x), _mm(drill.y)) if drill else 0.0)
 
     def _pad(self, name: str) -> tuple[Any, Any, str]:
         """Return the footprint, pad and label of a name such as ``U1.7`` or ``J2.1#2``, or raise ValueError."""
@@ -845,13 +856,30 @@ class Layout:
             shape.SetPolyPoints(corners)
             self._board.Add(shape)
 
+    def zone_defaults(self, clearance: float | None = None, pads: str | None = None, min_width: float | None = None,
+                      thermal_gap: float | None = None, spoke_width: float | None = None,
+                      remove_islands: bool | None = None) -> None:
+        """Set the settings that the script's later ``zone()`` calls take where they give none.
+
+        Without them a zone copies the board's default zone settings: those
+        the project file sets, or in a new project KiCad's 0.5 mm clearance,
+        thermal gap and spoke width, which leave small pads beside other nets
+        without fill. The board's defaults stay as they are.
+        """
+        if pads is not None:
+            self._connection(pads)
+        given = {"clearance": clearance, "pads": pads, "min_width": min_width, "thermal_gap": thermal_gap,
+                 "spoke_width": spoke_width, "remove_islands": remove_islands}
+        self._zone_defaults.update({key: value for key, value in given.items() if value is not None})
+
     def zone(self, net: str, layer: str, points: Sequence[Point], priority: int = 0,
              clearance: float | None = None, name: str | None = None, pads: str | None = None,
              min_width: float | None = None, thermal_gap: float | None = None, spoke_width: float | None = None,
              remove_islands: bool | None = None) -> None:
         """Add a copper zone of a net on one copper layer, as a polygon through the points.
 
-        The zone takes the board's default zone settings, except those given:
+        The zone takes the settings given here, then those of
+        ``zone_defaults()``, then the board's default zone settings:
         ``name`` for the editor, ``pads`` to join pads ``solid``, by
         ``thermal`` relief or not at all (``none``), ``min_width`` of the
         fill, ``thermal_gap`` and ``spoke_width`` of thermal reliefs, and
@@ -859,14 +887,23 @@ class Layout:
         ``priority`` fills first where two zones overlap. Zones are filled
         when the board is saved.
         """
+        given = {"clearance": clearance, "pads": pads, "min_width": min_width, "thermal_gap": thermal_gap,
+                 "spoke_width": spoke_width, "remove_islands": remove_islands}
+        settings = {**self._zone_defaults, **{key: value for key, value in given.items() if value is not None}}
+        clearance, pads, min_width = settings.get("clearance"), settings.get("pads"), settings.get("min_width")
+        thermal_gap, spoke_width = settings.get("thermal_gap"), settings.get("spoke_width")
+        remove_islands = settings.get("remove_islands")
         corners = self._polygon(points, "a zone")
         mode = self._connection(pads) if pads is not None else None
         kicad = self._kicad
         zone = kicad.ZONE(self._board)
-        self._board.GetDesignSettings().GetDefaultZoneSettings().ExportSetting(zone)
+        defaults = self._board.GetDesignSettings().GetDefaultZoneSettings()
+        defaults.ExportSetting(zone)
         zone.SetLayer(self._layer(layer))
         zone.SetNet(self._net(net))
         zone.SetAssignedPriority(int(priority))
+        if clearance is None and abs(_mm(defaults.m_ZoneClearance) - KICAD_ZONE_CLEARANCE) < 1e-6:
+            self._wide_zones.append(name or f"{net} on {layer}")
         if clearance is not None:
             zone.SetLocalClearance(kicad.FromMM(clearance))
         if name is not None:
@@ -889,8 +926,56 @@ class Layout:
         self._board.Add(zone)
 
     def clear_zones(self) -> int:
-        """Delete all copper zones and return how many; keepouts and other rule areas stay."""
+        """Delete all copper zones and return how many; keepouts and other rule areas stay, see ``clear_keepouts``."""
         doomed = [zone for zone in self._board.Zones() if not zone.GetIsRuleArea()]
+        for zone in doomed:
+            self._board.Delete(zone)
+        return len(doomed)
+
+    def keepout(self, name: str, points: Sequence[Point], layers: Sequence[str] | None = None, *,
+                zones: bool = False, tracks: bool = False, vias: bool = False, pads: bool = False,
+                footprints: bool = False) -> None:
+        """Add a keepout: a named rule area that keeps the chosen kinds of item out of a polygon.
+
+        ``zones`` keeps zone fills out, as around an unplated hole that a
+        fill would otherwise approach to the board's hole clearance floor;
+        ``tracks``, ``vias``, ``pads`` and ``footprints`` keep those out.
+        Name at least one. ``layers`` are copper layers, by default all of
+        them. The package's ``circle()`` gives the corners around a hole.
+        """
+        kinds = {"zones": zones, "tracks": tracks, "vias": vias, "pads": pads, "footprints": footprints}
+        if not any(kinds.values()):
+            raise ValueError(f"keepout {name!r} keeps nothing out; set one of {', '.join(kinds)} to True")
+        if not name.strip():
+            raise ValueError("a keepout needs a name, so that clear_keepouts() can find it again")
+        corners = self._polygon(points, "a keepout")
+        chosen = self._kicad.LSET()
+        for layer in layers if layers is not None else self._copper:
+            chosen.AddLayer(self._layer(layer))
+        area = self._kicad.ZONE(self._board)
+        area.SetIsRuleArea(True)
+        area.SetZoneName(name)
+        area.SetLayerSet(chosen)
+        area.SetDoNotAllowZoneFills(zones)
+        area.SetDoNotAllowTracks(tracks)
+        area.SetDoNotAllowVias(vias)
+        area.SetDoNotAllowPads(pads)
+        area.SetDoNotAllowFootprints(footprints)
+        shape = area.Outline()
+        shape.NewOutline()
+        for corner in corners:
+            shape.Append(corner.x, corner.y)
+        self._board.Add(area)
+
+    def clear_keepouts(self, names: Iterable[str] | None = None) -> int:
+        """Delete all keepouts and other rule areas, or those whose name matches a pattern such as ``H1 *``.
+
+        Returns how many. Like the other ``clear_`` calls, this also deletes
+        rule areas drawn by hand unless ``names`` leaves them out.
+        """
+        patterns = None if names is None else [names] if isinstance(names, str) else list(names)
+        doomed = [zone for zone in self._board.Zones() if zone.GetIsRuleArea() and (
+            patterns is None or any(fnmatch.fnmatchcase(str(zone.GetZoneName()), p) for p in patterns))]
         for zone in doomed:
             self._board.Delete(zone)
         return len(doomed)
@@ -1174,6 +1259,11 @@ class Layout:
             print(f"  problem: {problem}")
         if len(found) > SHOWN_PROBLEMS:
             print(f"  and {len(found) - SHOWN_PROBLEMS} more")
+        if self._wide_zones:
+            named = ", ".join(self._wide_zones[:5]) + (f" and {len(self._wide_zones) - 5} more"
+                                                       if len(self._wide_zones) > 5 else "")
+            print(f"  note: zones {named} have KiCad's default zone clearance of {KICAD_ZONE_CLEARANCE} mm, which "
+                  "keeps fills off small pads beside other nets; set it with zone_defaults() or clearance=")
         blocks = self.blocks()
         if blocks:
             inside = self.unrouted_inside()

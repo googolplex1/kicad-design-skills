@@ -18,9 +18,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 from pcblayout import Block, Layout
 
 layout = Layout(sys.argv[1])
-layout.clear_tracks()  # this script owns all routing, so running it again rebuilds it
+layout.clear_tracks()  # this script owns all routing and pours, so running it again rebuilds them
+layout.clear_zones()
 ic = layout.block("ic", "U1")  # the blocks stay where place.py put them
 chain = layout.block("chain", "R1")
+
+# Pours: KiCad's default 0.5 mm zone clearance would keep the fill off small pads beside other nets.
+layout.zone_defaults(clearance=0.2, thermal_gap=0.3, spoke_width=0.3)
+box = layout.board_box()
+assert box is not None, "draw the outline in place.py first"
+layout.zone("GND", "B.Cu", [(box[0] + 0.5, box[1] + 0.5), (box[2] - 0.5, box[1] + 0.5),
+                            (box[2] - 0.5, box[3] - 0.5), (box[0] + 0.5, box[3] - 0.5)], name="GND plane")
 
 
 def ground(block: Block, pad: str, direction: str) -> None:

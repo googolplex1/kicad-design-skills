@@ -133,12 +133,14 @@ command, `pads()`, `nets()` and `unrouted()` print these names.
 | `track(*points, width=None, layer="F.Cu", bend=None)` | Draws a run through pad names and (x, y) positions. The net comes from the pads; pads of two nets in one run are refused, and so is a pad with no copper on the layer. `bend="straight"` or `"diagonal"` joins points with a 45-degree corner and says which piece comes first. |
 | `via(position_or_pad, net=None, size=None, drill=None, tenting=None, filled=None, capped=None)` | Adds a through via. A position needs `net`. `tenting` is `both`, `front`, `back` or `none`; `filled=True, capped=True` mark a via in a pad. |
 | `near("U1.7", direction, distance)` | Returns the position that far from a pad, for a track end or a via. |
-| `zone(net, layer, points, priority=0, clearance=None, name=None, pads=None, min_width=None, thermal_gap=None, spoke_width=None, remove_islands=None)` | Adds a copper zone. Settings not given come from the board's defaults. `pads` is `solid`, `thermal` or `none`. |
+| `zone(net, layer, points, priority=0, clearance=None, name=None, pads=None, min_width=None, thermal_gap=None, spoke_width=None, remove_islands=None)` | Adds a copper zone. Settings not given come from `zone_defaults()`, then from the board's default zone settings. `pads` is `solid`, `thermal` or `none`. |
+| `zone_defaults(clearance=None, pads=None, min_width=None, thermal_gap=None, spoke_width=None, remove_islands=None)` | Sets what the script's later zones take where they give nothing. Call it before the first zone; see [Pours](#pours). |
+| `keepout(name, points, layers=None, zones=False, tracks=False, vias=False, pads=False, footprints=False)` | Adds a named keepout that keeps the chosen kinds out of the polygon, on all copper layers unless `layers` names some. `circle(centre, radius)` from the package gives the corners around a hole; `pads()` gives a pad's `drill`. |
 | `pad_connection("U1.7", connection, spoke_width=None, gap=None)` | Sets how zones join one pad, over the zone's setting. |
 | `outline(points, *cutouts)` | Replaces the board outline with a closed polygon. |
 | `text(text, x, y, layer="F.SilkS", size=1.0, rotation=0, bold=False)`, `line(*points, layer="F.SilkS", width=0.15)` | Add a board text or straight lines, such as a marking. |
 | `designator(part, x=None, y=None, size=None, rotation=None, visible=True)` | Moves, sizes, turns, shows or hides a reference designator. It follows later moves of its part, so set it after placing. |
-| `clear_tracks(nets=None)`, `clear_zones()`, `clear_texts()`, `clear_lines()` | Delete what a script is about to draw again. They also delete work done by hand. |
+| `clear_tracks(nets=None)`, `clear_zones()`, `clear_keepouts(names=None)`, `clear_texts()`, `clear_lines()` | Delete what a script is about to draw again. They also delete work done by hand, so give `clear_keepouts` name patterns, such as `["* pour keepout"]`, when the board has keepouts drawn in the editor. `clear_zones` leaves keepouts alone. |
 | `part(ref)`, `pad("U1.7")`, `pads(ref)`, `nets()`, `own_frame(ref)`, `blocks()` | Return current positions, sizes, nets and blocks, and a part's shape at rotation 0, for your own calculations in the script. |
 | `courtyard_area(ref)`, `board_area()` | Return the area of a part's courtyard and the area inside the outline, in square millimetres. A part without a courtyard counts with its box; a footprint without pads, such as a logo, counts as 0. `board_area()` is `None` without an outline. |
 | `unrouted()`, `explain(connection)` | Return the unrouted connections and what lies along one of them, as `--unrouted` prints them. |
@@ -175,7 +177,7 @@ buck.via(buck.near("C11.2", "down", 0.96), net="GND")
 ```
 
 - A block takes the calls `place`, `beside`, `row`, `near`, `track`, `via`,
-  `zone`, `text`, `line` and `designator`, with positions, directions and
+  `zone`, `keepout`, `text`, `line` and `designator`, with positions, directions and
   rotations in the block's coordinates. `at("U2.4")` returns a pad's
   position in them.
 - A part placed in a block always has a stated rotation, 0 by default, so
@@ -220,6 +222,37 @@ buck.direction("right")             # returns "up"
 To put a part on a given side of the board, look up the block direction
 that faces it, or ask: `pcb_layout.py board.kicad_pcb U2` prints where a
 turned part's own sides face. Then check the result with `--view`.
+
+## Pours
+
+A zone copies the board's default zone settings for everything the script
+does not give. A project's `.kicad_pro` can set them; a new project has
+KiCad's 0.5 mm clearance, 0.5 mm thermal gap and 0.5 mm spokes. On a board
+with 0603 parts or fine-pitch ICs, that clearance keeps the fill off small
+pads beside other nets, and a via placed next to a pad to reach the fill
+stays unconnected. `save()` notes every zone that kept the 0.5 mm clearance.
+State the settings at the top of the routing script, from the net classes
+and the fabricator's limits:
+
+```python
+layout.clear_zones()
+layout.zone_defaults(clearance=0.2, thermal_gap=0.3, spoke_width=0.3, min_width=0.25)
+layout.zone("GND", "B.Cu", ground_outline, name="GND plane")
+```
+
+On one board, fills came as close to unplated holes as the board's hole
+clearance floor in Board Setup > Constraints, 0.19 mm, although a custom
+rule asked for 0.2 mm, and DRC then reported them. Keep fills away from
+mounting holes and plastic pegs with keepouts, named so that the script can
+remove its own before drawing them again:
+
+```python
+from pcblayout import Layout, circle
+
+layout.clear_keepouts(["* pour keepout"])
+for hole in layout.pads("H1"):
+    layout.keepout("H1 pour keepout", circle(hole.at, hole.drill / 2 + 1.4), zones=True)  # screw head and washer
+```
 
 ## Comparing candidates
 

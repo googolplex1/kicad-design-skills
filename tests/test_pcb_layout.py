@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 from itertools import pairwise
+import math
 import os
 from pathlib import Path
 import shutil
@@ -16,7 +17,7 @@ from unittest import mock
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "kicad-pcb/scripts"))
 
-from pcblayout import Block, Layout, candidates, cli, compare, geometry, new_board, view
+from pcblayout import Block, Layout, candidates, circle, cli, compare, geometry, new_board, view
 from pcblayout.geometry import with_corners as _with_corners
 from pcblint import cli as lint_cli
 from pcblint import drc, kicad_backend, placement, state
@@ -688,6 +689,60 @@ class BlockTests(unittest.TestCase):
         self.assertFalse(board.FindFootprintByReference("R1").Reference().IsVisible())
         self.assertTrue(next(t for t in board.GetDrawings() if t.GetClass() == "PCB_TEXT").IsBold())
         self.assertEqual(Layout(self.board).clear_lines(), 2)
+
+    def test_zone_defaults_and_keepouts_reach_the_board(self) -> None:
+        import pcbnew
+
+        def mm(x: float, y: float) -> object:
+            return pcbnew.VECTOR2I(pcbnew.FromMM(x), pcbnew.FromMM(y))
+
+        board = pcbnew.LoadBoard(str(self.board))
+        mount = pcbnew.FOOTPRINT(board)
+        mount.SetReference("H9")
+        board.Add(mount)
+        hole = pcbnew.PAD(mount)
+        hole.SetAttribute(pcbnew.PAD_ATTRIB_NPTH)
+        hole.SetShape(pcbnew.F_Cu, pcbnew.PAD_SHAPE_CIRCLE)
+        hole.SetSize(pcbnew.F_Cu, mm(2.7, 2.7))
+        hole.SetDrillSize(mm(2.7, 2.7))
+        hole.SetLayerSet(pcbnew.PAD.UnplatedHoleMask())
+        mount.Add(hole)
+        mount.SetPosition(mm(35, 25))
+        pcbnew.SaveBoard(str(self.board), board, True)
+
+        layout = Layout(self.board)
+        square = [(2, 20), (6, 20), (6, 24), (2, 24)]
+        layout.zone("GND", "F.Cu", square, name="wide")  # the fixture has no project: KiCad's 0.5 mm applies
+        layout.zone_defaults(clearance=0.2, thermal_gap=0.3, spoke_width=0.3, pads="thermal")
+        layout.zone("+3V3", "B.Cu", square, name="narrow", spoke_width=0.4)
+        (drilled,) = layout.pads("H9")
+        self.assertEqual((drilled.drill, layout.pad("R3.1").drill), (2.7, 0.0))
+        layout.keepout("H9 pour keepout", circle(drilled.at, drilled.drill / 2 + 1.0), zones=True)
+        layout.keepout("edge", [(0, 0), (3, 0), (3, 3)], ["F.Cu"], tracks=True, vias=True)
+        refused: list[tuple[Callable[[], object], str]] = [
+            (lambda: layout.keepout("none", square), "keeps nothing out"),
+            (lambda: layout.keepout(" ", square, zones=True), "needs a name"),
+            (lambda: layout.zone_defaults(pads="full"), "unknown pad connection")]
+        for call, message in refused:
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                call()
+        lines = self.save(layout)
+        self.assertIn("  note: zones wide have KiCad's default zone clearance of 0.5 mm, which keeps fills off small "
+                      "pads beside other nets; set it with zone_defaults() or clearance=", lines)
+        board = pcbnew.LoadBoard(str(self.board))
+        narrow = next(z for z in board.Zones() if z.GetZoneName() == "narrow")
+        self.assertEqual((narrow.GetLocalClearance(), narrow.GetThermalReliefGap(), narrow.GetThermalReliefSpokeWidth(),
+                          narrow.GetPadConnection()), (200_000, 300_000, 400_000, pcbnew.ZONE_CONNECTION_THERMAL))
+        areas = {z.GetZoneName(): z for z in board.Zones() if z.GetIsRuleArea()}
+        keep = areas["H9 pour keepout"]
+        self.assertEqual((keep.GetDoNotAllowZoneFills(), keep.GetDoNotAllowTracks()), (True, False))
+        self.assertEqual(list(keep.GetLayerSet().CuStack()), list(board.GetEnabledLayers().CuStack()))
+        self.assertGreater(keep.Outline().Area(), math.pi * (1.35 + 1.0) ** 2 * 1e12)
+        edge = areas["edge"]
+        self.assertEqual((edge.GetDoNotAllowTracks(), edge.GetDoNotAllowVias(), edge.GetDoNotAllowZoneFills(),
+                          list(edge.GetLayerSet().CuStack())), (True, True, False, [pcbnew.F_Cu]))
+        again = Layout(self.board)
+        self.assertEqual((again.clear_keepouts(["H9 *"]), again.clear_keepouts(), again.clear_keepouts()), (1, 1, 0))
 
     def test_unrouted_connections_say_what_lies_between_their_pads(self) -> None:
         layout = Layout(self.board)

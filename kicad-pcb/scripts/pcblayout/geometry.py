@@ -64,6 +64,19 @@ def to_frame(origin: Point, rotation: float, point: Point) -> Point:
     return (round(dx * c - dy * s, PRECISION), round(dx * s + dy * c, PRECISION))
 
 
+def circle(centre: Point, radius: float, corners: int = 32) -> list[Point]:
+    """Return the corners of a regular polygon around a circle, for a zone or keepout around a hole.
+
+    The polygon's sides touch the circle from outside, so the polygon
+    covers all of it.
+    """
+    if radius <= 0 or corners < 3:
+        raise ValueError(f"a circle needs a radius above 0 and at least 3 corners, not {radius} and {corners}")
+    reach = radius / math.cos(math.pi / corners)
+    return [(round(centre[0] + reach * math.cos(2 * math.pi * i / corners), PRECISION),
+             round(centre[1] + reach * math.sin(2 * math.pi * i / corners), PRECISION)) for i in range(corners)]
+
+
 def with_corners(places: Sequence[Point], diagonal_first: bool) -> list[Point]:
     """Return the points of a run with a 45-degree corner added between points that are not in line."""
     run = [places[0]]
