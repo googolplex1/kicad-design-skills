@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import sys
 
-from . import plot
+from . import drawing, plot
 from .candidates import table, untracked_folder
 from .geometry import turned_direction
 from .layout import Layout, PartInfo, natural
@@ -150,6 +150,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--silk", metavar="TARGET",
                         help="write a flat PNG of one side's silkscreen over its pads, fabrication outlines and "
                              "courtyards around a target")
+    parser.add_argument("--assembly", action="store_true",
+                        help="write the assembly drawing: every part's outline and reference, top and bottom, as "
+                             "PDF files (default: in an assembly folder beside the board; -o names another folder)")
     parser.add_argument("--size", type=float, help="with --view, --copper or --silk, the side of the square in mm")
     parser.add_argument("--side", choices=("top", "bottom"), help="with --view, --copper or --silk, the side to look at")
     parser.add_argument("-o", "--output", type=Path,
@@ -159,6 +162,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.compare:
             print(table(args.board, [(path.stem, path) for path in args.compare], args.stage, args.config))
+            return 0
+        if args.assembly:
+            print(drawing.assembly(args.board, args.output or args.board.parent / "assembly"))
             return 0
         picture = args.view or args.copper or args.silk
         if picture:

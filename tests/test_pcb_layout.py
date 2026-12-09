@@ -17,7 +17,7 @@ from unittest import mock
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "kicad-pcb/scripts"))
 
-from pcblayout import Block, Layout, candidates, circle, cli, compare, geometry, new_board, plot, view
+from pcblayout import Block, Layout, candidates, circle, cli, compare, drawing, geometry, new_board, plot, view
 from pcblayout.geometry import with_corners as _with_corners
 from pcblint import cli as lint_cli
 from pcblint import drc, kicad_backend, placement, state
@@ -226,6 +226,21 @@ class LayoutTests(unittest.TestCase):
         self.assertIn((20.75, 10.0, 23.0, 10.0), pieces("MID"))
         self.layout.track("R1.2", (25.0, 4.0), width=0.2, bend="direct")
         self.assertIn((20.75, 10.0, 25.0, 4.0), pieces("MID"))
+
+    def test_designators_go_beside_their_parts_or_are_hidden(self) -> None:
+        import pcbnew
+
+        self.layout.place("C2", 35.0, 25.0, side="back")
+        placed = self.layout.place_designators()
+        self.assertEqual((placed.shown, placed.hidden), (["C1", "C2", "R1", "R2", "R3", "TP1", "U1"], []))
+        found = registry.lint(self.saved(), Config(), "placement").findings
+        self.assertEqual([f for f in found if f.rule in ("MK001", "MK002")], [])
+        label = pcbnew.LoadBoard(str(self.board)).FindFootprintByReference("C2").Reference()
+        self.assertEqual((label.GetLayer(), label.IsMirrored(), label.IsVisible()), (pcbnew.B_SilkS, True, True))
+        nowhere = self.layout.place_designators(["R1"], reach=-1.0)  # no spot is near enough: hidden
+        self.assertEqual((nowhere.shown, nowhere.hidden), ([], ["R1"]))
+        self.assertIn("hidden: 1 (R1)", nowhere.text())
+        self.assertTrue(self.layout._find("U1").Reference().IsVisible())  # the others stay as they were
 
     def test_track_refuses_mixed_nets_missing_copper_and_missing_nets(self) -> None:
         cases = [
@@ -1007,6 +1022,21 @@ class ViewTests(unittest.TestCase):
         self.assertIn("seen from below", below)
         with self.assertRaisesRegex(ValueError, "no block, part or pad 'X9'"):
             view.view(self.board, "X9", self.board.parent / "x.png")
+
+    def test_assembly_drawing_has_a_bottom_page_only_with_parts_on_the_back(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main([str(self.board), "--assembly"]), 0)
+        folder = self.board.parent / "assembly"
+        self.assertEqual(sorted(p.name for p in folder.iterdir()), ["smoke-assembly-top.pdf"])
+        self.assertTrue((folder / "smoke-assembly-top.pdf").read_bytes().startswith(b"%PDF"))
+        self.assertIn("Parts on the back: 0", out.getvalue())
+        layout = Layout(self.board)
+        layout.place("C2", 35.0, 25.0, side="back")
+        with contextlib.redirect_stdout(io.StringIO()):
+            layout.save()
+        text = drawing.assembly(self.board, folder)
+        self.assertIn("Wrote smoke-assembly-bottom.pdf", text)
+        self.assertIn("mirrored, as seen from below", text)
 
 
 if __name__ == "__main__":

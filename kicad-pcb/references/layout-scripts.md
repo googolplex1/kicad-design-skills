@@ -153,6 +153,7 @@ command, `pads()`, `nets()` and `unrouted()` print these names.
 | `outline(points, *cutouts)` | Replaces the board outline with a closed polygon. |
 | `text(text, x, y, layer="F.SilkS", size=1.0, rotation=0, bold=False)`, `line(*points, layer="F.SilkS", width=0.15)` | Add a board text or straight lines, such as a marking. |
 | `designator(part, x=None, y=None, size=None, rotation=None, visible=True)` | Moves, sizes, turns, shows or hides a reference designator. It follows later moves of its part, so set it after placing. |
+| `place_designators(parts=None, size=1.0, thickness=0.15)` | Puts each designator beside its part where it fits and hides the others; returns both lists. See [Markings](#markings). |
 | `clear_tracks(nets=None)`, `clear_zones()`, `clear_keepouts(names=None)`, `clear_texts()`, `clear_lines()` | Delete what a script is about to draw again. They also delete work done by hand, so give `clear_keepouts` name patterns, such as `["* pour keepout"]`, when the board has keepouts drawn in the editor. `clear_zones` leaves keepouts alone. |
 | `part(ref)`, `pad("U1.7")`, `pads(ref)`, `nets()`, `own_frame(ref)`, `blocks()` | Return current positions, sizes, nets and blocks, and a part's shape at rotation 0, for your own calculations in the script. |
 | `courtyard_area(ref)`, `board_area()` | Return the area of a part's courtyard and the area inside the outline, in square millimetres. A part without a courtyard counts with its box; a footprint without pads, such as a logo, counts as 0. `board_area()` is `None` without an outline. |
@@ -298,6 +299,42 @@ layout.clear_keepouts(["* pour keepout"])
 for hole in layout.pads("H1"):
     layout.keepout("H1 pour keepout", circle(hole.at, hole.drill / 2 + 1.4), zones=True)  # screw head and washer
 ```
+
+## Markings
+
+Place the designators from a script once the copper is drawn, in
+`markings.py` or at the end of `route.py`:
+
+```python
+designators = layout.place_designators()  # 1.0 mm text with a 0.15 mm stroke
+print(designators.text())                 # how many were shown, and which were hidden
+layout.save()
+```
+
+Each designator goes on its part's side, upright or turned by 90 degrees,
+at the nearest spot that keeps 0.2 mm from pads, mask openings and holes,
+0.15 mm from other silkscreen and 0.3 mm from the edge, stays off every
+part's body, and lies within 1 mm of its own part with no other part nearer,
+as MK002 measures it. A part of 12 mm² or more with no room beside it takes
+its designator inside its outline. Connectors and ICs go first, then the
+other parts from largest to smallest. Mounting holes and net ties get none.
+`parts=` limits the call to some parts, and keyword options change the
+clearances; see `markings.place_designators`.
+
+A hidden designator needs a decision with the user, recorded as described in
+[accepting a finding](pcb-lint.md#accepting-a-finding), and an assembly
+drawing that shows it:
+
+```text
+python scripts/pcb_layout.py board.kicad_pcb --assembly   # assembly/board-assembly-top.pdf, -bottom.pdf
+```
+
+It plots every part's outline and reference from the fabrication layers,
+with pads sketched, values left out and parts not fitted crossed out; the
+bottom is mirrored, as seen from below. It leaves out the title block, which
+at the page-filling scale would cover a corner of the board. Function
+markings, such as connector pin labels and polarity, stay the script's own
+`text()` and `line()` calls.
 
 ## Comparing candidates
 

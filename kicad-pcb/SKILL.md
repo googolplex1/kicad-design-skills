@@ -212,7 +212,10 @@ silently by hiding markings or by moving them where they cannot be read
 together with their part. A reader must be able to tell which part or pin a
 marking belongs to; where that is not possible, leave it out there instead of
 placing it ambiguously. How much function text a board carries follows the
-brief: a bench board and a product have different needs.
+brief: a bench board and a product have different needs. The layout helper's
+[`place_designators()`](references/layout-scripts.md#markings) puts
+designators beside their parts and hides those that do not fit, and
+`pcb_layout.py --assembly` draws every reference for an assembly document.
 
 When mechanical assets are required, find or create missing 3D models and track
 their accuracy. Distinguish an approximate body model from verified clearance.

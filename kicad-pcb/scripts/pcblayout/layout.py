@@ -1111,6 +1111,19 @@ class Layout:
             label.SetKeepUpright(True)
         label.SetVisible(bool(visible))
 
+    def place_designators(self, parts: Iterable[str] | None = None, size: float = 1.0, thickness: float = 0.15,
+                          **options: float) -> Any:
+        """Place designators beside their parts where they fit, hide the others, and return both lists.
+
+        See ``markings.place_designators`` for the rules and the clearances
+        that ``options`` can change. Call it after placing and routing: it
+        keeps clear of pads, holes, the edge and other silkscreen, but not of
+        copper that is drawn later.
+        """
+        from .markings import place_designators
+
+        return place_designators(self, parts, size, thickness, **options)
+
     def clear_texts(self, layers: Iterable[str] = ("F.SilkS", "B.SilkS")) -> int:
         """Delete the board's own texts on the given layers and return how many; footprint texts stay."""
         wanted = {self._drawing_layer(name) for name in layers}
