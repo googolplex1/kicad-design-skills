@@ -6,12 +6,77 @@ another backend, such as KiCad's IPC API, means replacing ``load_board``.
 
 from __future__ import annotations
 
+import json
+import os
 from pathlib import Path
+import re
+import sys
 from typing import Any
 
 from .model import Board, Footprint, Pad, Point, Rect, Text, Track, Via
 
 MIN_KICAD = 10
+STOCK_MODELS = ("share/kicad/3dmodels",)  # below the KiCad installation that holds this Python, on Windows
+SYSTEM_MODELS = ("/usr/share/kicad/3dmodels", "/Applications/KiCad/KiCad.app/Contents/SharedSupport/3dmodels")
+
+
+def _config_dir(major: str) -> Path:
+    """Return KiCad's user settings folder for a major version."""
+    if os.name == "nt":
+        return Path(os.environ.get("APPDATA", str(Path.home() / "AppData" / "Roaming"))) / "kicad" / f"{major}.0"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Preferences" / "kicad" / f"{major}.0"
+    return Path(os.environ.get("XDG_CONFIG_HOME", str(Path.home() / ".config"))) / "kicad" / f"{major}.0"
+
+
+def model_variables(board: Path, major: str) -> dict[str, str]:
+    """Return the path variables that 3D model file names use, as KiCad would set them for this board.
+
+    The process environment wins, then the user's variables in KiCad's
+    ``kicad_common.json``; ``KIPRJMOD`` is the board's folder and
+    ``KICAD<major>_3DMODEL_DIR`` the installation's stock model folder. As
+    KiCad does, an older name that is not set, such as
+    ``KICAD8_3DMODEL_DIR`` or ``KISYS3DMOD``, means the current stock folder.
+    """
+    variables: dict[str, str] = {}
+    stock = [Path(sys.executable).resolve().parents[1] / sub for sub in STOCK_MODELS] + [Path(p) for p in SYSTEM_MODELS]
+    found = next((path for path in stock if path.is_dir()), None)
+    if found is not None:
+        variables[f"KICAD{major}_3DMODEL_DIR"] = str(found)
+    try:
+        common = json.loads((_config_dir(major) / "kicad_common.json").read_text(encoding="utf-8"))
+        variables.update({str(k): str(v) for k, v in ((common.get("environment") or {}).get("vars") or {}).items()})
+    except (OSError, ValueError, AttributeError):
+        pass
+    variables["KIPRJMOD"] = str(board.resolve().parent)
+    variables.update(os.environ)
+    current = variables.get(f"KICAD{major}_3DMODEL_DIR")
+    if current is not None:
+        for older in [*(f"KICAD{n}_3DMODEL_DIR" for n in range(6, int(major))), "KISYS3DMOD"]:
+            variables.setdefault(older, current)
+    return variables
+
+
+def model_state(name: str, variables: dict[str, str], folder: Path) -> str:
+    """Return whether a 3D model file is ``found``, ``missing`` or ``unresolved`` (an unset path variable).
+
+    A model embedded in the board or footprint counts as found. A name
+    without a variable is looked for in the board's folder, then in the
+    stock model folder, as KiCad does. KiCad 10 ships STEP models only; for
+    a missing VRML file, ``kicad-cli`` uses a STEP file of the same name,
+    and the editor offers to switch to it, so that counts as found too.
+    """
+    if name.startswith("kicad-embed://"):
+        return "found"
+    expanded = re.sub(r"\$[{(](\w+)[})]", lambda m: variables.get(m[1], m[0]), name)
+    if "${" in expanded or "$(" in expanded:
+        return "unresolved"
+    path = Path(expanded)
+    stock = [Path(v) for k, v in variables.items() if re.fullmatch(r"KICAD\d+_3DMODEL_DIR", k)]
+    places = [path] if path.is_absolute() else [base / path for base in [folder, *stock]]
+    if path.suffix.lower() in (".wrl", ".wrz"):
+        places += [place.with_suffix(suffix) for place in places for suffix in (".step", ".stp")]
+    return "found" if any(place.is_file() for place in places) else "missing"
 
 
 def check_version(version: str) -> None:
@@ -49,6 +114,8 @@ def load_board(path: Path, refill: bool = True) -> Board:
     if not path.is_file():
         raise FileNotFoundError(f"board file not found: {path}")
     board = pcbnew.LoadBoard(str(path))
+    variables = model_variables(path, str(pcbnew.Version()).split(".", 1)[0])
+    folder = path.resolve().parent
     if refill:
         pcbnew.ZONE_FILLER(board).Fill(board.Zones())
     board.BuildConnectivity()
@@ -117,11 +184,13 @@ def load_board(path: Path, refill: bool = True) -> Board:
         label = fp.Reference()
         text = Text(str(label.GetLayerName()), bool(label.IsVisible()), _rect(label.GetEffectiveTextShape().BBox()))
         group = fp.GetParentGroup()
+        models = tuple((str(m.m_Filename), model_state(str(m.m_Filename), variables, folder))
+                       for m in fp.Models() if m.m_Show)
         footprints.append(Footprint(
             ref, str(fp.GetFPID().GetLibItemName()), _mm(fp.GetPosition().x), _mm(fp.GetPosition().y),
             float(fp.GetOrientationDegrees()) % 360, side, str(fp.GetSheetname()), _rect(box), tuple(pads),
             str(fp.GetValue()), text, not fp.IsExcludedFromBOM(), fields.get("pcblint", ""),
-            str(group.GetName()) if group is not None else "",
+            str(group.GetName()) if group is not None else "", models,
         ))
 
     tracks, vias = [], []

@@ -54,7 +54,9 @@ class Footprint:
     excluded from the bill of materials. ``lint_exception`` holds the text of
     the footprint's ``pcblint`` field, such as ``"MK002: crowded group"``.
     ``block`` is the name of the KiCad group that holds the footprint, as
-    the layout helper's blocks are stored, or empty.
+    the layout helper's blocks are stored, or empty. ``models`` holds each
+    shown 3D model as (file name as written, ``found``, ``missing`` or
+    ``unresolved``), or None when the backend did not read models.
     """
 
     ref: str
@@ -71,6 +73,7 @@ class Footprint:
     in_bom: bool = True
     lint_exception: str = ""
     block: str = ""
+    models: tuple[tuple[str, str], ...] | None = None
 
 
 @dataclass(frozen=True)

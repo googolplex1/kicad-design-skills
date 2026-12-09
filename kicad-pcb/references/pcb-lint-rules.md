@@ -27,6 +27,7 @@ recording a reason are in [PCB linter and check command](pcb-lint.md).
 | PW001 | electrical | A wide supply track that changes layer through a single via (info by default) | Use at least two vias, more where the current needs them |
 | MF001 | manufacturing | A small passive whose pads are connected unequally: one in a solid pour, or tracks of very different widths | Use a thermal relief, or matching track widths at the pads |
 | MF002 | manufacturing | An Edge.Cuts outline that is not closed, with a gap or a loose line | Close the outline; draw a slot as a closed shape of the slot's width |
+| MF003 | manufacturing | A part in the bill of materials without a shown 3D model, or whose model file KiCad cannot find; mounting holes, net ties, test points, fiducials and solder jumpers need none. Runs from the routing stage on | Assign the library's model, or make one; see [custom footprints](layout-scripts.md#custom-footprints) |
 | MK001 | readability | A hidden reference designator, except on mounting holes, net ties and shield cans | Show it, or record the project's marking decision as an ignore |
 | MK002 | readability | A shown designator on the other side from its part, or far from it or clearly nearer another part although there is room beside it (info by default) | Move it beside its part |
 | TP001 | manufacturing | A signal test point with no ground test point or ground connector pin within reach | Add a ground probe point nearby |

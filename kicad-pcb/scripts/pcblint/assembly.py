@@ -1,4 +1,5 @@
-"""Marking, test access, mounting, solderability and outline rules: MK001-MK002, TP001-TP002, MH001, MF001-MF002."""
+"""Marking, test access, mounting, solderability, outline and model rules: MK001-MK002, TP001-TP002, MH001,
+MF001-MF003."""
 
 from __future__ import annotations
 
@@ -165,6 +166,35 @@ def check_mounting(board: Board, config: Config) -> list[Finding]:
         "The board has no mounting holes; record how it is held in the project notes",
         (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2,
     )]
+
+
+BODILESS = r"Fiducial|^FID\d|SolderJumper"  # copper-only parts that need no 3D model
+
+
+def check_models(board: Board, config: Config) -> list[Finding]:
+    """MF003: every part in the bill of materials shows a 3D model whose file KiCad can find.
+
+    Mounting holes, net ties, test points, fiducials and solder jumpers need
+    none. A board read without model data, as in unit tests, is not checked.
+    """
+    findings = []
+    for fp in board.footprints:
+        name = f"{fp.ref} {fp.footprint}"
+        if (fp.models is None or not fp.in_bom or not _has_pads(fp) or re.search(config.mounting_holes, name)
+                or re.search(config.net_ties, name) or re.search(config.testpoint_refs, fp.ref)
+                or re.search(BODILESS, name)):
+            continue
+        if not fp.models:
+            message = f"{fp.ref} ({fp.footprint}) has no 3D model"
+        else:
+            bad = [(file, state) for file, state in fp.models if state != "found"]
+            if not bad:
+                continue
+            file, state = bad[0]
+            reason = "its path variable is not set" if state == "unresolved" else "the file is not there"
+            message = f"{fp.ref}'s 3D model {file} cannot be shown: {reason}"
+        findings.append(Finding("MF003", "warning", (fp.ref,), message, fp.x, fp.y))
+    return findings
 
 
 def check_outline(board: Board, config: Config) -> list[Finding]:

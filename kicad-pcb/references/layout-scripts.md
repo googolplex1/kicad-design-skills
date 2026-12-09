@@ -416,6 +416,13 @@ assign it in the schematic. Do not draw the part's pads on the board.
 4. Assign `motor:<name>` to the symbol and update the board from the
    schematic. Then print the part with `pcb_layout.py board.kicad_pcb U7` and
    compare its pads and courtyard with the datasheet before placing it.
+5. Give it a 3D model, path `${KIPRJMOD}/<project>.3dshapes/<name>.step` or
+   `.wrl`: a library model of the same package, or a simple body of the
+   datasheet's size and height. KiCad 10's VRML reader did not place `Box`
+   and `Cylinder` primitives as VRML defines them: boxes came out centred on
+   the board surface and cylinders not at all. Write a simple VRML body as
+   explicit face sets (`IndexedFaceSet`) and look at it in a `--view`. MF003
+   reports parts without a model.
 
 ## What it does not do
 

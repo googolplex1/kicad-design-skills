@@ -530,7 +530,7 @@ class LayoutTests(unittest.TestCase):
         counts: dict[str, int] = {}
         for finding in registry.lint(kicad_backend.load_board(self.board), Config()).findings:
             counts[finding.rule] = counts.get(finding.rule, 0) + 1
-        self.assertEqual(counts, {"TP001": 1, "MK001": 1, "MH001": 1})
+        self.assertEqual(counts, {"TP001": 1, "MK001": 1, "MH001": 1, "MF003": 6})  # the made-up parts have no models
 
 
 class FrameMathTests(unittest.TestCase):

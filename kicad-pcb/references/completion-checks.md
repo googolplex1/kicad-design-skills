@@ -21,6 +21,7 @@ notes rather than producing an unrelated audit package for a small correction.
 | Visual review | Whole-board and relevant layer/detail views inspected for detours, neckdowns, stray copper, placement conflicts, access and unreadable or obstructed markings |
 | Markings | Designators and the required function, polarity and position markings are legible beside what they describe; each can be attributed to one part or pin; any marking left off the board was agreed for this project, not dropped or moved out of sight to resolve crowding |
 | Mechanical/debug access | Required programming/probing points and ground access are usable with the tools named in the brief; connector mating and enclosure checks have evidence; missing or approximate mechanical models are identified |
+| 3D models | Every assembled part shows a model (MF003 passes or each finding has a reason); the height of each tall or heat-producing part's model matches the datasheet height of the part actually fitted, not only the footprint's family: a stock radial capacitor model of 5 mm stands in for any can of that diameter, and the fitted one may be 11 mm tall |
 
 Preserve a baseline before structural changes to an existing board and account
 for intended changes after editing. Existing findings may be outside a local

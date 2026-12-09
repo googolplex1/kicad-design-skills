@@ -456,6 +456,41 @@ class AssemblyTests(unittest.TestCase):
         small = Board((testpoint("TP1", 0, "SIG", 0.5), ground))
         self.assertEqual(rules(assembly.check_testpoints(small, self.config)), ["TP002"])
 
+    def test_parts_need_a_3d_model_that_kicad_can_find(self) -> None:
+        def modelled(ref: str, models: tuple[tuple[str, str], ...] | None, footprint: str = "C_0402") -> Footprint:
+            return replace(part(ref, 0, 0, footprint=footprint), models=models)
+
+        board = Board((modelled("C1", (("${KICAD10_3DMODEL_DIR}/C.step", "found"),)), modelled("C2", ()),
+                       modelled("C3", (("${KIPRJMOD}/x.wrl", "missing"),)), modelled("C4", (("${NOPE}/x.step", "unresolved"),)),
+                       modelled("C5", None), modelled("H1", (), "MountingHole_3.2mm"), modelled("TP1", (), "TestPoint"),
+                       modelled("JP1", (), "SolderJumper-2_P1.3mm_Open")))
+        found = {f.subjects[0]: f.message for f in assembly.check_models(board, self.config)}
+        self.assertEqual(sorted(found), ["C2", "C3", "C4"])
+        self.assertIn("has no 3D model", found["C2"])
+        self.assertIn("the file is not there", found["C3"])
+        self.assertIn("its path variable is not set", found["C4"])
+        self.assertEqual(registry.RULES["MF003"].stage, "routing")
+
+    def test_model_paths_resolve_as_kicad_resolves_them(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "stock" / "C.3dshapes").mkdir(parents=True)
+            (root / "stock" / "C.3dshapes" / "C_0402.step").write_text("", encoding="utf-8")
+            (root / "project").mkdir()
+            (root / "project" / "own.wrl").write_text("", encoding="utf-8")
+            variables = {"KICAD10_3DMODEL_DIR": str(root / "stock"), "KICAD8_3DMODEL_DIR": str(root / "stock"),
+                         "KIPRJMOD": str(root / "project")}
+
+            def state(name: str) -> str:
+                return kicad_backend.model_state(name, variables, root / "project")
+
+            self.assertEqual(state("${KICAD8_3DMODEL_DIR}/C.3dshapes/C_0402.wrl"), "found")  # STEP stands in
+            self.assertEqual(state("${KIPRJMOD}/own.wrl"), "found")
+            self.assertEqual(state("C.3dshapes/C_0402.step"), "found")  # a bare name: the stock folder
+            self.assertEqual(state("${KIPRJMOD}/gone.step"), "missing")
+            self.assertEqual(state("${MY_MODELS}/x.step"), "unresolved")
+            self.assertEqual(state("kicad-embed://x.step"), "found")
+
     def test_missing_mounting_holes_are_info(self) -> None:
         bare = Board((part("R1", 0, 0),))
         held = Board((part("R1", 0, 0), part("H1", 5, 5, ("",), footprint="MountingHole_3.2mm_M3")))
@@ -921,7 +956,7 @@ class BackendSmokeTests(unittest.TestCase):
         for f in result.findings:
             counts[f.rule] = counts.get(f.rule, 0) + 1
         self.assertEqual(counts, {"PL001": 1, "PL002": 1, "RT001": 1, "TP001": 1, "MK001": 1, "MH001": 1,
-                                  "RT006": 3})
+                                  "RT006": 3, "MF003": 6})
         self.assertIn("C2", next(f for f in result.findings if f.rule == "PL001").subjects)
 
     def test_backend_keeps_the_box_of_an_outline_with_a_loose_line(self) -> None:
@@ -989,7 +1024,7 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertEqual(data["custom_rules"]["status"], "loaded")
         self.assertEqual(data["drc"]["unconnected"], 1)
         self.assertEqual([v["type"] for v in data["drc"]["failing"]], ["unconnected_items"])
-        self.assertEqual(data["problems"], ["linter 4 warnings", "DRC 1 failing"])
+        self.assertEqual(data["problems"], ["linter 10 warnings", "DRC 1 failing"])
 
 
 if __name__ == "__main__":

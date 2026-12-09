@@ -16,6 +16,8 @@ tracks, vias, zones, designators and the outline were read correctly:
 - R3's designator is hidden (MK001).
 - The board has no mounting holes (MH001, info).
 - Tracks turn at right angles in a few places (RT006, info).
+- No part has a 3D model, so the six parts in the bill of materials other
+  than the test point give MF003 from the routing stage on.
 - The ground pads reach the B.Cu ground pour through vias; R3 pad 2 has no
   via, so KiCad counts one unrouted connection.
 """
