@@ -226,8 +226,9 @@ turned part's own sides face. Then check the result with `--view`.
 ## Pours
 
 A zone copies the board's default zone settings for everything the script
-does not give. A project's `.kicad_pro` can set them; a new project has
-KiCad's 0.5 mm clearance, 0.5 mm thermal gap and 0.5 mm spokes. On a board
+does not give. Board Setup > Text & Graphics > Defaults sets them in the
+project's `.kicad_pro`; a new project has KiCad's 0.5 mm clearance, 0.5 mm
+thermal gap and 0.5 mm spokes. On a board
 with 0603 parts or fine-pitch ICs, that clearance keeps the fill off small
 pads beside other nets, and a via placed next to a pad to reach the fill
 stays unconnected. `save()` notes every zone that kept the 0.5 mm clearance.

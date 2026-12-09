@@ -927,6 +927,32 @@ class BackendSmokeTests(unittest.TestCase):
         self.assertAlmostEqual(max(xs), 40.05, places=3)
         self.assertIn("MF002", {f.rule for f in registry.lint(loose, Config(), "placement").findings})
 
+    def test_rules_check_only_proves_that_the_rule_file_loads(self) -> None:
+        try:
+            drc.find_kicad_cli()
+        except FileNotFoundError:
+            self.skipTest("needs kicad-cli")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(
+                os.environ, {"LOCALAPPDATA": folder, "XDG_CACHE_HOME": folder}):
+            copy = Path(folder) / FIXTURE.name
+            shutil.copy2(FIXTURE, copy)
+
+            def run() -> tuple[int, str]:
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    code = check.main([str(copy), "--rules"])
+                return code, out.getvalue()
+
+            self.assertEqual(run(), (0, "Custom rules: none; DRC checks the board setup and net classes only\n"))
+            rules = copy.with_suffix(".kicad_dru")
+            rules.write_text('(version 1)\n(rule "spokes" (constraint min_resolved_spokes (min 1)))\n', encoding="utf-8")
+            code, out = run()
+            self.assertEqual(code, 1)
+            self.assertIn("NOT LOADED", out)
+            rules.write_text('(version 1)\n(rule "spokes" (constraint min_resolved_spokes 1))\n', encoding="utf-8")
+            code, out = run()
+            self.assertEqual(code, 0)
+            self.assertTrue(out.startswith("Custom rules: loaded"), out)
+
     def test_full_check_runs_drc_and_proves_the_rule_file_loads(self) -> None:
         try:
             drc.find_kicad_cli()

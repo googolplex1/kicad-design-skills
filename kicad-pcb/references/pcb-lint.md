@@ -28,6 +28,7 @@ as the feedback loop during layout.
 | --- | --- | --- | --- |
 | Quick check | After each placement or routing change | The linter with its [stored set](#the-stored-set) | About 1 s at placement, 1 to 3 s when routed |
 | Full check | At the end of a stage and at milestones | The linter, and `kicad-cli pcb drc` with schematic parity beside it | DRC's time: 3 to 12 s on boards of 90 to 550 parts |
+| Rule check, `--rules` | After each change to the custom rule file | Only the canary check below, without the linter | A few seconds, none when the file is unchanged |
 
 ```
 "C:/Program Files/KiCad/10.0/bin/python.exe" -I kicad-pcb/scripts/pcb_check.py board.kicad_pcb --stage placement
@@ -49,7 +50,9 @@ During a stage, fix what it reports as new. `--full` adds:
   rule that always fires and runs DRC on the copy. If the rule does not fire,
   KiCad ignored the whole file and the check fails. The result is cached for
   the rule file's content, so the canary runs again only after the file or
-  KiCad changes.
+  KiCad changes. `--rules` runs this check alone and exits with 1 when the
+  file did not load; [KiCad rules](kicad-rules.md#argument-forms) lists the
+  argument forms that load.
 
 The full check exits with 0 when the linter, DRC and the custom rules all
 pass, 1 when any of them fails, and 2 on an error such as a missing

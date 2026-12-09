@@ -246,7 +246,8 @@ class RulesStatus:
         if self.status == "loaded":
             return f"Custom rules: loaded; the canary rule fired for this rule file on {self.checked}"
         return (f"Custom rules: NOT LOADED; KiCad ignores {self.path} as a whole, so DRC ran without it. "
-                "Find the error with Board Setup > Custom Rules > Check Rule Syntax")
+                "Compare each constraint with the argument forms in the kicad-pcb skill's references/kicad-rules.md, "
+                "or use Board Setup > Custom Rules > Check Rule Syntax")
 
 
 class CanaryCheck:

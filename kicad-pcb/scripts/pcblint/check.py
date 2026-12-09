@@ -20,9 +20,26 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Check a KiCad PCB: the quick check runs the linter; --full adds DRC and the canary rule check.")
     cli.add_lint_arguments(parser)
-    parser.add_argument("--full", action="store_true",
-                        help="also run KiCad's DRC and prove that the custom rule file loads, beside the linter")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--full", action="store_true",
+                      help="also run KiCad's DRC and prove that the custom rule file loads, beside the linter")
+    mode.add_argument("--rules", action="store_true",
+                      help="only prove that the custom rule file loads, with a canary rule on a copy; "
+                           "run it after every change to the rule file")
     return parser
+
+
+def run_rules(board: Path, kicad: Path | None = None) -> drc.RulesStatus:
+    """Return whether the board's custom rule file loads, from the canary check or its cache.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the board or ``kicad-cli`` is missing.
+    """
+    if not board.is_file():
+        raise FileNotFoundError(f"board file not found: {board}")
+    return drc.CanaryCheck(kicad or drc.find_kicad_cli(), board).result()
 
 
 @dataclass(frozen=True)
@@ -101,6 +118,17 @@ def main(argv: Sequence[str] | None = None, loader: cli.Loader = cli._load_kicad
     or an error in the checker itself.
     """
     args = build_parser().parse_args(argv)
+    if args.rules:
+        try:
+            status = run_rules(args.board)
+        except Exception as error:  # noqa: BLE001 - every failure, a checker bug included, exits with 2
+            return cli.handle_error(error)
+        if args.format == "json":
+            print(json.dumps({"path": str(status.path) if status.path else None, "status": status.status,
+                              "checked": status.checked}, indent=1))
+        else:
+            print(status.text())
+        return 1 if status.status == "not loaded" else 0
     if not args.full:
         return cli.main(argv, loader)
     try:

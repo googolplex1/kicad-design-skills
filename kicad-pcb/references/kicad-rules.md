@@ -12,6 +12,7 @@ review as well.
 | --- | --- | --- |
 | The fabricator's absolute limits | Board Setup > Constraints | Minimum track, clearance, drill, annular ring |
 | Defaults for a group of nets | Net classes | Width, clearance and via size for `Power` |
+| Settings of new zones | Board Setup > Text & Graphics > Defaults, saved in the `.kicad_pro` | Zone clearance 0.2 mm, thermal gap and spokes 0.3 mm, instead of a new project's 0.5 mm |
 | Conditions that net classes cannot express | Custom rules in `<project>.kicad_dru` | Vias near small pads, copper under a crystal |
 
 Constraints are floors: neither net classes nor custom rules can go below
@@ -43,11 +44,59 @@ was checked with KiCad 10.0.7 on a 4-layer board.
   `isBuriedVia`. Check the manual of the installed version before using them.
 
 **A syntax error disables the whole file without a message.** `kicad-cli`
-then runs DRC without any custom rule and still exits with 0. The
-[full check](pcb-lint.md#the-check-command) proves on every run that the file
-loads, with a canary rule on a temporary copy of the project, and repeats the
-proof only when the file changes. Without the check command, run the canary
-check by hand after every change to the rule file:
+then runs DRC without any custom rule and still exits with 0. After every
+change to the rule file, run `pcb_check.py board.kicad_pcb --rules`. It
+appends a canary rule to a temporary copy of the project, runs DRC on the
+copy and exits with 1 when the canary does not fire. It takes a few seconds,
+and no time when the file has not changed since the last proof. The
+[full check](pcb-lint.md#the-check-command) runs the same proof every time.
+
+### Argument forms
+
+Write each constraint in the form below. With KiCad 10.0.7, every form here
+loaded, and each mistake in the second table disabled the whole file. Some
+forms from KiCad's manual did not load; they are marked.
+
+| Constraint | Form that loads |
+| --- | --- |
+| `clearance`, `hole_clearance`, `edge_clearance`, `physical_clearance`, `physical_hole_clearance`, `silk_clearance`, `courtyard_clearance`, `hole_to_hole`, `connection_width`, `annular_width`, `creepage`, `thermal_relief_gap` | `(constraint clearance (min 0.2mm))`: a distance with its unit, `mm` or `mil` |
+| `track_width`, `via_diameter`, `hole_size`, `diff_pair_gap`, `length`, `track_segment_length`, `text_height`, `text_thickness` | `(constraint track_width (min 0.2mm) (opt 0.25mm) (max 1mm))`: any of `min`, `opt` and `max`, each with a unit; simple sums such as `0.2mm + 0.1mm` work |
+| `diff_pair_uncoupled` | `(constraint diff_pair_uncoupled (max 5mm))` |
+| `skew` | `(constraint skew (max 0.15mm) (within_diff_pairs))` |
+| `thermal_spoke_width`, `solder_mask_expansion`, `solder_paste_abs_margin` | `(constraint thermal_spoke_width (opt 0.3mm))` |
+| `solder_paste_rel_margin` | `(constraint solder_paste_rel_margin (opt -0.05))`: a bare number; the manual's `-5%` did not load. Check the resulting aperture in the editor |
+| `min_resolved_spokes` | `(constraint min_resolved_spokes 2)`: a bare count |
+| `via_count` | `(constraint via_count (max 4))`: a count without a unit |
+| `track_angle` | `(constraint track_angle (min 90))`: bare degrees; `90deg` and `rad` did not load |
+| `zone_connection` | `(constraint zone_connection solid)`, or `thermal_reliefs` or `none` |
+| `disallow` | `(constraint disallow track via)`: bare item types |
+| `assertion` | `(constraint assertion "A.Type == 'Via'")` |
+| `bridged_mask`, `via_dangling` | `(constraint via_dangling)`: no argument; use with `(severity ...)` |
+
+| Mistake | Example |
+| --- | --- |
+| A distance without a unit | `(min 0.2)` or `(min 200000)` |
+| A distance without `min`, `opt` or `max` around it | `clearance 0.2mm` |
+| A unit on a count or angle | `via_count (max 4mm)`, `track_angle (min 90deg)` |
+| A count or keyword wrapped in `min` or `opt` | `min_resolved_spokes (min 1)`, `zone_connection (opt solid)` |
+| A shortened keyword | `zone_connection thermal` |
+| Items of `disallow` in parentheses | `disallow (track via)` |
+| An unknown constraint or bound | `track_clearance`, `(minimum 0.2mm)` |
+| A single `=`, or an unknown function, in a condition | `A.NetName = 'GND'`, `A.inCourtyard('U1')` |
+| A missing parenthesis, or no `(version 1)` line | |
+
+**A misspelled property loads without complaint and matches nothing.** With
+`A.Refrence` for `A.Reference`, both `A.Refrence == 'U1'` and
+`A.Refrence != 'U1'` matched no item, so the rule never applied and the
+canary still fired. After adding a rule that exempts or restricts something,
+make it fire once on purpose: break the board where the rule applies, or
+point an `assertion` with the same condition at a part, and see the rule's
+name in the DRC report.
+
+### Checking the file by hand
+
+Without the check command, run the canary check by hand after every change
+to the rule file:
 
 1. Append a rule that always fires, for example:
 

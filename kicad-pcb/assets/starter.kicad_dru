@@ -6,7 +6,8 @@
 # add checks that net classes cannot express. KiCad evaluates later rules first,
 # so keep general rules above specific ones. Rules for net classes the board
 # does not define have no effect. A syntax error disables the whole file
-# without a message: run the canary check in references/kicad-rules.md.
+# without a message: run scripts/pcb_check.py BOARD --rules after every change,
+# and write constraints in the forms listed in references/kicad-rules.md.
 
 (rule "Through vias only"
   (constraint disallow micro_via blind_via buried_via))
