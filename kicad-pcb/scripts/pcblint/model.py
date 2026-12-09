@@ -9,6 +9,7 @@ import re
 Rect = tuple[float, float, float, float]  # xmin, ymin, xmax, ymax in mm
 Point = tuple[float, float]
 CopperQuery = Callable[[str, float, float], "str | None"]
+CONFIG_NAME = "pcblint.toml"  # the configuration file the linter reads from beside the board
 
 
 @dataclass(frozen=True)

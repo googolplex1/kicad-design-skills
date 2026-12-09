@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from .model import Finding
+from .model import CONFIG_NAME, Finding
 from .rules import CATEGORIES, RULES, LintResult
 from .state import Change
 
@@ -25,6 +25,8 @@ class Outcome:
     it. ``change`` is None in plain mode. With ``strict``, every warning
     fails the run, whatever the stored set holds. ``load_seconds`` is the
     part of ``seconds`` spent loading the board and refilling zones in KiCad.
+    ``config_path`` is the configuration file the run read, or None when it
+    used the default settings.
     """
 
     result: LintResult
@@ -36,6 +38,7 @@ class Outcome:
     stage: str = "routing"
     strict: bool = False
     load_seconds: float = 0.0
+    config_path: Path | None = None
 
     @property
     def warnings(self) -> list[Finding]:
@@ -180,7 +183,9 @@ def format_text(outcome: Outcome, chosen: frozenset[str] | None, show_all: bool)
     """
     findings = outcome.result.findings
     new = frozenset(outcome.change.new) if outcome.change and outcome.mode == "compared" else frozenset()
-    lines = [headline(outcome), *category_lines(findings)]
+    settings = (f"Config: {outcome.config_path}" if outcome.config_path is not None else
+                f"Config: none, default settings ({CONFIG_NAME} beside the board is read when there is one)")
+    lines = [headline(outcome), settings, *category_lines(findings)]
     if show_all:
         lines += detail_lines(findings, "Findings", None, new)
     elif chosen is not None:
@@ -214,6 +219,7 @@ def format_json(outcome: Outcome) -> dict[str, Any]:
         "suppressed": {"lint_exceptions": result.excepted, "config_ignores": result.ignored,
                        "disabled_rules": result.disabled},
         "stage": outcome.stage, "strict": outcome.strict, "stored_set": outcome.mode,
+        "config": str(outcome.config_path) if outcome.config_path is not None else None,
         "seconds": round(outcome.seconds, 2), "load_seconds": round(outcome.load_seconds, 2),
     }
     if change is not None:

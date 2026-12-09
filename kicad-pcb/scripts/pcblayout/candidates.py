@@ -90,14 +90,17 @@ def table(board: str | Path, candidates: Iterable[tuple[str, Path] | Measures], 
         refill zones.
     config
         The linter's TOML configuration, as given to the check command.
+        Without it, the ``pcblint.toml`` beside the board, as the check
+        command finds it.
     """
     from pcblint import state
+    from pcblint.cli import find_config
     from pcblint.rules import STAGES
 
     board = Path(board)
     if stage not in STAGES:
         raise ValueError(f"unknown stage {stage!r}; use one of {', '.join(STAGES)}")
-    settings = Path(config) if config is not None else None
+    settings = Path(config) if config is not None else find_config(board)
     found = [measure(board, "current", board, stage, settings)]
     for entry in candidates:
         found.append(entry if isinstance(entry, Measures) else measure(entry[1], entry[0], board, stage, settings))

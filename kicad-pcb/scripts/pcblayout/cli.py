@@ -137,7 +137,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--compare", nargs="+", type=Path, metavar="CANDIDATE",
                         help="measure these copies of the board side by side with it, against its stored set")
     parser.add_argument("--stage", default="placement", help="with --compare, the check stage (default placement)")
-    parser.add_argument("--config", type=Path, help="with --compare, the linter's TOML configuration")
+    parser.add_argument("--config", type=Path, help="with --compare, the linter's TOML configuration "
+                                                    "(default: pcblint.toml beside the board, when there is one)")
     parser.add_argument("--view", metavar="TARGET",
                         help="write a PNG of a block, part, pad such as U1.7, or point such as 20,15, "
                              "cut from KiCad's 3D render, with the unrouted connections drawn over it")

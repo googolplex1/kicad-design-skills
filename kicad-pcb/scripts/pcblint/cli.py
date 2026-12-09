@@ -13,10 +13,16 @@ import traceback
 from typing import Any
 
 from . import placement, report, state
-from .model import Board, Config, Ignore
+from .model import CONFIG_NAME, Board, Config, Ignore
 from .rules import RULES, SEVERITIES, STAGES, lint, select
 
 Loader = Callable[[Path, bool], Board]
+
+
+def find_config(board: Path) -> Path | None:
+    """Return the ``pcblint.toml`` beside a board, or None when there is none."""
+    path = board.parent / CONFIG_NAME
+    return path if path.is_file() else None
 
 
 def load_config(path: Path | None) -> Config:
@@ -75,7 +81,11 @@ def build_parser() -> argparse.ArgumentParser:
 def add_lint_arguments(parser: argparse.ArgumentParser) -> None:
     """Add the linter's arguments to ``parser``; the check command shares them."""
     parser.add_argument("board", type=Path, help="the .kicad_pcb file")
-    parser.add_argument("--config", type=Path, help="TOML file with thresholds, disabled rules and ignores")
+    settings = parser.add_mutually_exclusive_group()
+    settings.add_argument("--config", type=Path, help="TOML file with thresholds, disabled rules and ignores "
+                          f"(default: {CONFIG_NAME} beside the board, when there is one)")
+    settings.add_argument("--no-config", action="store_true",
+                          help=f"use the default settings, even with a {CONFIG_NAME} beside the board")
     parser.add_argument("--stage", choices=STAGES, default="routing",
                         help="placement runs the placement, marking, test-point and mounting rules without a zone "
                         "fill; routing runs every rule; release is routing with --strict (default: routing)")
@@ -135,7 +145,8 @@ def handle_error(error: Exception) -> int:
 def run_lint(args: argparse.Namespace, loader: Loader) -> report.Outcome:
     """Lint the board named in ``args``, update its stored set and return the outcome."""
     start = time.perf_counter()
-    config = load_config(args.config)
+    config_path = None if args.no_config else args.config or find_config(args.board)
+    config = load_config(config_path)
     if args.select:
         select(args.select)
     if args.accept and args.no_state:
@@ -149,7 +160,7 @@ def run_lint(args: argparse.Namespace, loader: Loader) -> report.Outcome:
     metrics = placement.placement_metrics(board, config)
     if args.no_state:
         return report.Outcome(result, metrics, time.perf_counter() - start, stage=args.stage, strict=strict,
-                              load_seconds=loaded)
+                              load_seconds=loaded, config_path=config_path)
     path = args.state or state.default_path(args.board)
     stored = state.load(path)
     change = state.compare(stored or {}, result.findings, result.evaluated)
@@ -161,4 +172,4 @@ def run_lint(args: argparse.Namespace, loader: Loader) -> report.Outcome:
         mode = "compared"
         state.save(path, args.board, change.kept)
     return report.Outcome(result, metrics, time.perf_counter() - start, mode, change, path, args.stage, strict,
-                          loaded)
+                          loaded, config_path)

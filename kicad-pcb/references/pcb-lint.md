@@ -70,7 +70,8 @@ with KiCad. On Windows:
 
 | Option | Effect |
 | --- | --- |
-| `--config pcblint.toml` | Thresholds, net and part patterns, rule severities, disabled rules and accepted findings; see the [example](../assets/pcblint.toml) |
+| `--config FILE` | Thresholds, net and part patterns, rule severities, disabled rules and accepted findings; see the [example](../assets/pcblint.toml). Without it, the linter reads `pcblint.toml` beside the board when there is one |
+| `--no-config` | Use the default settings, even with a `pcblint.toml` beside the board |
 | `--stage placement` | Run the rules of one [stage](#stages): `placement`, `routing` (the default) or `release` |
 | `--strict` | Fail on every warning, not only on new ones |
 | `--select PL001,readability` | Show every finding of these rule codes or categories |
@@ -81,11 +82,15 @@ with KiCad. On Windows:
 | `--accept` | Store every current finding as known; see [the stored set](#the-stored-set) |
 | `--no-refill` | Use the zone fills saved in the file instead of refilling |
 
+Keep the project's settings in `pcblint.toml` beside the board, so that every
+run reads them without `--config`.
+
 The text report is short by default. Its first line says how many warnings and
 info findings are new and how many were fixed since the last run, gives the
 totals, and says how many findings lint exceptions, config ignores and
-disabled rules suppressed. One line per category follows, with the count of
-each rule. Then come the new warnings, the first 20 of them, the fixed
+disabled rules suppressed. The second line names the configuration file it
+read, or says that it used the default settings. One line per category
+follows, with the count of each rule. Then come the new warnings, the first 20 of them, the fixed
 findings, and the ratsnest totals with the number of unrouted connections.
 Use `--select` or `--all` to see the rest.
 

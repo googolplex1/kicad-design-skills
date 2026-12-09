@@ -545,6 +545,26 @@ class ConfigAndCliTests(unittest.TestCase):
         self.assertEqual(registry.lint(self.board, disabled).findings, ())
         self.assertEqual(registry.lint(self.board, strict).findings, ())
 
+    def test_config_beside_the_board_is_read_unless_another_or_none_is_asked_for(self) -> None:
+        board = str(self.dir / "board.kicad_pcb")
+
+        def run(*args: str) -> tuple[int, str]:
+            with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+                code = cli.main([board, "--no-state", *args], loader=lambda path, refill: self.board)
+            return code, out.getvalue()
+
+        code, out = run()
+        self.assertEqual((code, out.splitlines()[1]), (1, "Config: none, default settings "
+                                                          "(pcblint.toml beside the board is read when there is one)"))
+        beside = self.write("pcblint.toml", 'disable = ["PL002"]\n')
+        code, out = run()
+        self.assertEqual((code, out.splitlines()[1]), (0, f"Config: {beside}"))
+        self.assertEqual(json.loads(run("--format", "json")[1])["summary"]["config"], str(beside))
+        self.assertEqual(run("--no-config")[0], 1)
+        other = self.write("other.toml", "near_miss_mm = 0.3\n")
+        code, out = run("--config", str(other))
+        self.assertEqual((code, out.splitlines()[1]), (1, f"Config: {other}"))
+
     def test_cli_exit_codes_and_json_output(self) -> None:
         code, out = self.run_cli("--format", "json")
         self.assertEqual(code, 1)

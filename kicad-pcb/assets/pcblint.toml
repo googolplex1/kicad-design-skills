@@ -1,6 +1,7 @@
-# Example settings for scripts/pcb_lint.py. Every key is optional; the values
-# shown are the defaults. Distances are in millimetres. Copy this file next to
-# the board, keep only the keys you change, and pass it with --config.
+# Example settings for scripts/pcb_lint.py and pcb_check.py. Every key is
+# optional; the values shown are the defaults. Distances are in millimetres.
+# Save a copy as pcblint.toml beside the board and keep only the keys you
+# change: the linter reads it from there by itself. --config names another file.
 
 # Rules to switch off for this project, with the reason in a comment.
 disable = []

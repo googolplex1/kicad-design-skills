@@ -271,7 +271,8 @@ New warnings and fixed findings count against the board's
 [stored set](pcb-lint.md#the-stored-set), as the quick check would, but the
 stored set is only read. Run the quick check on the board first; without a
 stored set, every warning counts as new. `stage=` and `config=` take the
-check command's stage and configuration file. Unrouted connections need the
+check command's stage and configuration file; without `config=`, the
+`pcblint.toml` beside the board applies, as in the check command. Unrouted connections need the
 routing in the candidate; on a placement alone they count every connection.
 
 Choose a candidate by editing the default in the script and running it on
