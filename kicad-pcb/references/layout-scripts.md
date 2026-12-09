@@ -309,6 +309,22 @@ writes it on every save, and keeps keys it does not know. When a schematic
 tool writes the `.kicad_pro` after the board exists, check that the net
 classes and design rules still say what the board needs.
 
+### Updating the board from the schematic
+
+`kicad-tool pcb sync` (revision `a74dbcb` and its `main` branch in December
+2026) stops with `block does not start with (footprint` as soon as one part
+lies on the back. Move the back-side parts to the front, sync, then run
+`place.py` again. It puts them back only where it states `side="back"`, so
+give that for every part on the back.
+
+```python
+layout = Layout("motor.kicad_pcb")
+for part in layout.parts():
+    if part.side == "back":
+        layout.place(part.key, part.x, part.y, side="front")  # for the sync only
+layout.save()
+```
+
 ## Custom footprints
 
 When no library footprint fits a part, make one in a project library and
