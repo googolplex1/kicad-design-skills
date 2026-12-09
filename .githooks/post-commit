@@ -1,0 +1,11 @@
+#!/bin/sh
+# Installs the committed skills into the folders named in git config kicad-skills.install,
+# so that installed copies stay in step with the repository. Off until turned on with:
+#   git config core.hooksPath .githooks
+if command -v py >/dev/null 2>&1; then
+    exec py -3 tools/install_skills.py --configured
+elif command -v python3 >/dev/null 2>&1; then
+    exec python3 tools/install_skills.py --configured
+else
+    exec python tools/install_skills.py --configured
+fi

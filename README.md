@@ -18,10 +18,27 @@ per project and retained through schematic and PCB work.
 
 Keep both complete skill folders together in your agent's skills directory;
 they share references. They use the [Agent Skills format](https://agentskills.io/specification).
-Copy them from the committed files, for example with
-`git archive HEAD kicad-pcb kicad-schematic | tar -x -C <skills directory>`.
-A plain copy of a working folder also takes local caches such as
-`.mypy_cache` along.
+Install them from the committed files:
+
+```text
+python tools/install_skills.py <skills directory> [<skills directory> ...]
+```
+
+It replaces each skill folder in those directories with the folder as
+committed at `HEAD`. Files removed from the repository disappear from the
+installed copy too, and uncommitted edits and local caches such as
+`.mypy_cache` stay behind. An installed copy goes stale with the next
+commit. To keep it in step, name the skills directories once and turn on
+the repository's hooks, which run the install after every commit and pull:
+
+```text
+git config --add kicad-skills.install ~/.claude/skills
+git config --add kicad-skills.install ~/.agents/skills
+git config core.hooksPath .githooks
+```
+
+A symbolic link to the working folder stays in step as well, but agents
+then also see half-finished edits.
 The `agents/openai.yaml` files provide optional OpenAI display metadata.
 
 CAD creation requires separately installed KiCad and the supported editing and
@@ -60,8 +77,8 @@ External tools and KiCad libraries retain their respective licenses.
 
 ## Helper checks
 
-Run the tests of the bundled pin-map checker, PCB linter and layout helper
-from this directory with Python 3.11 or later:
+Run the tests of the bundled pin-map checker, PCB linter, layout helper and
+installer from this directory with Python 3.11 or later:
 
 ```text
 python -m unittest discover -s tests -v
