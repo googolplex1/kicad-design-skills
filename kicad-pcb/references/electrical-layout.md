@@ -115,7 +115,11 @@ usually smaller, results when a plane is nearby.
   A pour is only as wide as its narrowest point.
 - **Thermal reliefs** help soldering; use them on through-hole pins and
   hand-soldered pads. Connect thermal pads and high-current reflow pads solidly.
-  Check that relief spokes carry the pad's current.
+  Check that relief spokes carry the pad's current. As a default policy, join
+  capacitors and resistors through reliefs, so that both pads of a small part
+  heat alike, and join IC pins, exposed pads, power inductors and power diodes
+  solid. Encode it as the starter file's `zone_connection` rule, not pad by
+  pad, and decide it before the pours are drawn.
 
 ## Switching converters
 

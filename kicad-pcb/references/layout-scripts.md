@@ -241,6 +241,21 @@ layout.zone_defaults(clearance=0.2, thermal_gap=0.3, spoke_width=0.3, min_width=
 layout.zone("GND", "B.Cu", ground_outline, name="GND plane")
 ```
 
+Lessons from routing a dense 4-layer board with pours:
+
+- A fill cannot reach a fine-pitch pin, at 0.4 to 0.5 mm pitch, between
+  pins of other nets: its clearance leaves no copper there. Give each such pin
+  a short escape track into the pad or out to the pour.
+- A pour outline drawn 0.05 mm around a pad leaves no room for spokes, and
+  DRC reports a starved thermal. Draw it a spoke length beyond the pad.
+- Two relief gaps between close pads leave a thin band of fill that fails a
+  neck rule. Narrow the gap for those pads, or set the zone's `min_width` to
+  the neck rule's width, so that the filler drops such bands.
+- DRC reports a zone's `connection_width` finding at the zone's first corner,
+  not at the neck. Look for the neck near the pads the zone joins.
+- A second pour of the same net over a fill makes the starved-thermal counts
+  hard to read. Draw one pour per net and layer where they overlap.
+
 On one board, fills came as close to unplated holes as the board's hole
 clearance floor in Board Setup > Constraints, 0.19 mm, although a custom
 rule asked for 0.2 mm, and DRC then reported them. Keep fills away from

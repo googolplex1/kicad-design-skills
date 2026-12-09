@@ -13,14 +13,28 @@
   (constraint disallow micro_via blind_via buried_via))
 
 # project: width from the current and temperature-rise calculation.
+# Escapes from IC pins are exempt: a 0.25 mm pin, not its escape, limits the
+# current. A segment that starts inside the courtyard is exempt along its whole
+# length, so end the narrow escape at the courtyard edge and go on at full
+# width in a new segment. Name the fine-pitch ICs instead of U* when other ICs
+# have wide power pins.
 (rule "Power track width"
-  (condition "A.hasNetclass('Power')")
+  (condition "A.hasNetclass('Power') && !A.intersectsCourtyard('U*')")
   (constraint track_width (min 0.4mm)))
 
 # The narrowest copper between a power pad and its zone.
 (rule "Power pad-to-zone neck"
   (condition "A.hasNetclass('Power')")
   (constraint connection_width (min 0.3mm)))
+
+# Zones join pads through thermal reliefs by default, so both pads of a small
+# passive heat alike and it does not tombstone. IC pins and exposed pads, and
+# power inductors, join pours solid for their current and heat; at fine pitch
+# spokes do not fit anyway. project: add power diodes and transistors by
+# reference; small LEDs and signal diodes stay on reliefs.
+(rule "IC and inductor pads join pours solid"
+  (condition "A.Type == 'Pad' && (A.memberOfFootprint('U*') || A.memberOfFootprint('L*'))")
+  (constraint zone_connection solid))
 
 # Tombstoning and solder wicking: vias stay clear of small soldered pads.
 # Test points are excluded; their ground vias sit next to them on purpose.
