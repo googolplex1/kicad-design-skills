@@ -60,7 +60,9 @@ testpoint_min_mm = 0.8      # TP002: smallest test pad
 # [severity]
 # PL002 = "warning"
 
-# Accepted findings. Subjects are references or net names; * and ? match.
+# Accepted findings. Subjects are references, net names or pins such as
+# U1.7; * and ? match. An entry applies when any subject or pin of a finding
+# matches; with match = "all", only when every one of them does.
 # [[ignore]]
 # rule = "MK001"
 # subjects = ["R*", "C*", "L*", "TP*"]

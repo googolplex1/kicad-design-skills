@@ -528,6 +528,29 @@ class ConfigAndCliTests(unittest.TestCase):
         config = cli.load_config(self.write("a.toml", '[[ignore]]\nrule = "PL002"\nsubjects = ["C*"]\nreason = "Test"\n'))
         self.assertEqual(registry.lint(self.board, config).findings, ())
 
+    def test_ignore_matching_all_names_one_part_on_one_net_down_to_its_pins(self) -> None:
+        pads = (pad("1", "+3V3", -3, 0), pad("2", "+3V3", 2, 0), pad("3", "GND", 0, 0), pad("4", "+3V3", 3, 0))
+        board = Board((Footprint("U1", "QFN", 0, 0, 0, "F", "/", (-4, -1, 4, 1), pads),
+                       part("C1", -3, 1.6, ("+3V3", "GND"))))
+        (finding,) = [f for f in registry.lint(board, Config()).findings if f.rule == "PL001"]
+        self.assertEqual((finding.subjects, finding.pins), (("U1", "+3V3"), ("U1.2", "U1.4")))
+
+        def kept(match: str, *patterns: str) -> bool:
+            config = Config(ignores=(Ignore("PL001", patterns, "Test", match),))
+            return any(f.rule == "PL001" for f in registry.lint(board, config).findings)
+
+        self.assertFalse(kept("all", "U1", "+3V3", "U1.[24]"))
+        self.assertTrue(kept("all", "U1", "+3V3", "U1.2"))  # pin 4 is not named, so the finding stays
+        self.assertTrue(kept("all", "U1", "U1.*"))  # nor is the net
+        self.assertFalse(kept("any", "U1.4"))
+        config = cli.load_config(self.write("all.toml", '[[ignore]]\nrule = "PL001"\nmatch = "all"\n'
+                                                        'subjects = ["U1", "+3V3", "U1.?"]\nreason = "Test"\n'))
+        self.assertEqual(config.ignores[0].match, "all")
+        for text in ('match = "every"\n', 'mode = "all"\n'):
+            with self.assertRaises(ValueError):
+                cli.load_config(self.write("bad.toml", f'[[ignore]]\nrule = "PL001"\n{text}'
+                                                       'subjects = ["U1"]\nreason = "Test"\n'))
+
     def test_ignore_without_reason_and_unknown_setting_are_errors(self) -> None:
         with self.assertRaises(ValueError):
             cli.load_config(self.write("b.toml", '[[ignore]]\nrule = "PL002"\nsubjects = ["C1"]\n'))

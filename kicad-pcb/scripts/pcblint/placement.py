@@ -199,7 +199,7 @@ def _uncovered_pins(board: Board, config: Config, named: set[tuple[str, str]]) -
                 f"{owner.ref} pin{'s' if len(pins) > 1 else ''} {numbers} ({net}) "
                 f"{'have' if len(pins) > 1 else 'has'} no decoupling capacitor within "
                 f"{config.decoupling_max_mm:.1f} mm; {nearest}",
-                first.x, first.y,
+                first.x, first.y, tuple(f"{owner.ref}.{p.number}" for p, _, _ in pins),
             ))
     return findings
 
@@ -226,7 +226,7 @@ def check_pin_ownership(board: Board, config: Config) -> list[Finding]:
                 "PL001", "warning", (*(m.part.ref for m in row), o.owner.ref),
                 f"{o.part.ref} {o.role} {o.owner.ref} pin {o.pin.number} ({o.pad.net}) with a "
                 f"{o.gap:.2f} mm pad gap, limit {o.limit:.1f} mm{detail}{behind}",
-                o.part.x, o.part.y,
+                o.part.x, o.part.y, (f"{o.owner.ref}.{o.pin.number}",),
             ))
     return findings + _uncovered_pins(board, config, named)
 

@@ -79,7 +79,10 @@ hides their ratsnest once zones are filled.
   a net without any capacitor to ground is skipped. Findings are combined
   for each IC and net. When the nearest capacitor on the net is farther
   than `unowned_mm`, the message says the pin has none of its own: add one
-  rather than move a capacitor that serves another part.
+  rather than move a capacitor that serves another part. Each PL001 finding
+  names its IC pins, such as `U1.7`, so that an `[[ignore]]` with
+  `match = "all"` can accept some pins of a net and keep the others checked;
+  see [Accepting a finding](pcb-lint.md#accepting-a-finding).
 - A capacitor farther than `unowned_mm` from every IC pin is not judged from
   the capacitor's side.
 - A crystal is checked against the nearest IC pin on any of its nets. A part

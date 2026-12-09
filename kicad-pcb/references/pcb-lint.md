@@ -178,6 +178,24 @@ subjects = ["R*", "C*", "L*", "TP*"]
 reason = "Passives are placed from the interactive HTML BOM; see the assembly notes."
 ```
 
+An entry suppresses a finding when any one of the finding's subjects matches
+one of its patterns. That is too broad for an exception about one part on
+one net: `subjects = ["VBUS"]` hides every PL001 finding on VBUS, whichever
+IC it is about. With `match = "all"`, the entry suppresses a finding only
+when every subject of the finding, and every pin it names, matches a
+pattern. PL001 findings name their IC pins, such as `U101.23`; the
+`--format json` report lists each finding's `subjects` and `pins`. This
+entry accepts U101's pins 23 to 25 on VBUS and nothing else, so the
+finding comes back if pin 32 loses its capacitor:
+
+```toml
+[[ignore]]
+rule = "PL001"
+match = "all"
+subjects = ["U101", "*/VBUS", "U101.2[345]"]
+reason = "VBUS_IN, pins 23-25, is the power path and needs no bypass (TPS25730D pin table); C101 serves pins 32/33."
+```
+
 `--accept` only defers findings; it records no reason. See
 [the stored set](#the-stored-set).
 

@@ -35,9 +35,15 @@ def load_config(path: Path | None) -> Config:
     ignores = []
     for entry in data.pop("ignore", []):
         rule, subjects, reason = entry.get("rule"), entry.get("subjects"), entry.get("reason", "")
+        match = entry.get("match", "any")
         if rule not in RULES or not isinstance(subjects, list) or not str(reason).strip():
             raise ValueError(f"{path}: each [[ignore]] needs a known rule, a subjects list and a reason")
-        ignores.append(Ignore(rule, tuple(str(s) for s in subjects), str(reason)))
+        if match not in ("any", "all"):
+            raise ValueError(f'{path}: match in [[ignore]] is "any" or "all", not {match!r}')
+        extra = set(entry) - {"rule", "subjects", "reason", "match"}
+        if extra:
+            raise ValueError(f"{path}: unknown keys in [[ignore]]: {sorted(extra)}")
+        ignores.append(Ignore(rule, tuple(str(s) for s in subjects), str(reason), match))
     disabled = frozenset(data.pop("disable", []))
     unknown_rules = disabled - RULES.keys()
     if unknown_rules:

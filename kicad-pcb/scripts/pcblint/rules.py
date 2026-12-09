@@ -187,10 +187,12 @@ def footprint_exceptions(board: Board) -> tuple[dict[str, frozenset[str]], list[
 
 
 def _suppresses(ignore: Ignore, finding: Finding) -> bool:
-    """Return whether an ignore entry matches a finding."""
+    """Return whether an ignore entry matches a finding: any of its subjects and pins, or with ``all`` every one."""
     if ignore.rule != finding.rule:
         return False
-    return any(fnmatch.fnmatchcase(s, p) for s in finding.subjects for p in ignore.subjects)
+    names = (*finding.subjects, *finding.pins)
+    matched = [any(fnmatch.fnmatchcase(name, p) for p in ignore.subjects) for name in names]
+    return bool(matched) and (all(matched) if ignore.match == "all" else any(matched))
 
 
 def select(spec: str) -> frozenset[str]:

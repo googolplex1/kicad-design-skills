@@ -129,7 +129,14 @@ class Board:
 
 @dataclass(frozen=True)
 class Finding:
-    """One reported issue. ``severity`` is ``warning`` or ``info``."""
+    """One reported issue. ``severity`` is ``warning`` or ``info``.
+
+    ``subjects`` name what the finding is about, such as references, a net
+    and a layer; with the rule they identify it in the stored set. ``pins``
+    name the IC pins it is about, such as ``U1.7``. They are not part of its
+    identity, so a finding stays known when its list of pins changes, but
+    an ``[[ignore]]`` entry matches them like subjects.
+    """
 
     rule: str
     severity: str
@@ -137,15 +144,22 @@ class Finding:
     message: str
     x: float
     y: float
+    pins: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Ignore:
-    """A suppression: subjects are fnmatch patterns; a reason is required."""
+    """A suppression: subjects are fnmatch patterns; a reason is required.
+
+    With ``match`` ``any``, the entry suppresses a finding when one of its
+    subjects or pins matches a pattern. With ``all``, every subject and every
+    pin of the finding must match one.
+    """
 
     rule: str
     subjects: tuple[str, ...]
     reason: str
+    match: str = "any"
 
 
 @dataclass(frozen=True)
