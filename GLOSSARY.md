@@ -14,6 +14,7 @@ Terms with a settled meaning in these skills.
 | Layout helper | The bundled `pcblayout` package and its `pcb_layout.py` command. It places parts and draws tracks, vias, zones and the outline through KiCad's `pcbnew` module, and is the only bundled tool that writes the board. |
 | Layout script | A short Python script that builds a placement or a routing through the layout helper. It is the record of that layout: to change the layout, edit the script and run it again. |
 | Lint exception | A recorded reason that suppresses a PCB linter finding, like `# noqa` in code: a `pcblint` field on the part, an `[[ignore]]` entry or a disabled rule in the project's linter config. |
+| Linter config | The project's `pcblint.toml` beside the board: thresholds, name patterns, severities and lint exceptions. The linter, the check command and `compare` read it without `--config`, and the report names the file it read. |
 | Floorplan | The assignment of functional blocks to board regions before individual parts are placed. |
 | Frame | A set of coordinates in a layout script measured from a point and turned by a rotation. A block is a frame measured from its anchor part. |
 | Full check | `pcb_check.py --full`: the PCB linter, KiCad's DRC with schematic parity beside it, and a canary check that the custom rule file loads. Run at the end of a stage, with `--strict`, and at milestones. |
