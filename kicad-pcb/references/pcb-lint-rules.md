@@ -112,7 +112,13 @@ hides their ratsnest once zones are filled.
   layer, such as F.Cu and In2.Cu around In1.Cu. RT005 checks only changes that
   move the return current to another layer.
 - A protection part is found by its value or footprint name (`esd_parts`). A
-  connector is found by its reference (`connector_refs`).
+  connector is found by its reference (`connector_refs`). PL005 measures from
+  the connector pad nearest the protection part. A connector whose pins of one
+  net meet only in the mating plug, such as USB-C's two VBUS pairs, has an
+  entry at each pin group, and a part near the other group is ahead of the
+  protection for a strike entering there. Place the protection where the
+  groups join, or record why the part may come first, for example a bulk
+  capacitor that a strike only charges.
 - A designator counts as ambiguous only when another part is nearer than its
   own part by more than `designator_margin_mm`. A designator far from its
   part, or ambiguous, is reported only when it would fit beside the part
@@ -121,7 +127,10 @@ hides their ratsnest once zones are filled.
 - RT004 judges a gap by the detour around it: the distance across the track
   from the middle of the gap to the nearer end of the gap. Crossing one via
   clearance passes; crossing a long slot does not. Findings are combined for
-  each net and layer.
+  each net and layer. Ground vias beside the gap do not clear it, because they
+  add no reference copper under the track; move the crossing to another layer
+  or move what cuts the reference. See
+  [electrical layout](electrical-layout.md#reference-planes-and-return-paths).
 - Right angles on supply and ground nets pass; they carry no fast edges.
 - Teardrops are zones in KiCad. The linter ignores them, so a teardrop does
   not make a pad look poured or a signal net look like a supply.

@@ -94,6 +94,9 @@ layout.save()                                          # prints overlaps and the
   of the board with `compare` and choose from its table.
 - Keep each decision in the script with its reason. The script survives a
   lost context; a plan in your head does not.
+- Commit `place.py` and `route.py` as soon as they first run, before refining
+  them. They are the layout's record, and an untracked script is lost to one
+  bad write.
 
 ## Read what the task needs
 
@@ -218,6 +221,13 @@ the pattern across the board.
 
 ## 4. Route with consistent, purposeful geometry
 
+- Plan the layers of the long runs before drawing any of them. List the runs
+  between blocks, find the pairs that must cross (`pcb_layout.py --unrouted`
+  names what each ratsnest line crosses on every layer), and give each
+  crossing a layer. Pour power on an inner layer only where no signal has to
+  cross it, and route nothing across a fast line's reference layer under that
+  line. Record the plan in `route.py`'s docstring, then draw. Crossings found
+  after drawing cost a rework of the layer.
 - Keep width consistent where practical within a continuous routed run between
   meaningful endpoints, such as pads and vias. A run is not each individual
   KiCad line primitive, nor every branch of an entire net. Avoid arbitrary

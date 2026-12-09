@@ -199,6 +199,13 @@ subjects = ["U101", "*/VBUS", "U101.2[345]"]
 reason = "VBUS_IN, pins 23-25, is the power path and needs no bypass (TPS25730D pin table); C101 serves pins 32/33."
 ```
 
+When the user decides that designators which do not fit beside their parts
+go to an assembly drawing, record that decision once. An `[[ignore]]` for
+MK001 that lists the hidden designators keeps a designator hidden by mistake
+visible as a new finding, but needs updating when the list changes; one
+with `subjects = ["*"]` and the decision as its reason accepts every hidden
+designator. Either way MK002 still checks the visible ones.
+
 `--accept` only defers findings; it records no reason. See
 [the stored set](#the-stored-set).
 

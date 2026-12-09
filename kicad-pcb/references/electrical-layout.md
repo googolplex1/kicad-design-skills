@@ -22,6 +22,14 @@ boards.
 | When the reference changes between ground and a power plane, a decoupling capacitor near the via or a change of route provides the return | Same |
 | A row of vias or through-hole pins does not merge its antipads into a slot in the plane | Inner-layer view with the plane filled |
 
+**Stitching does not mend a crossing.** Ground vias on both sides of a gap
+join the layers, but the return current under the trace still has to go
+around the gap. Change the route instead: take the crossing net to another
+layer for the few millimetres of the crossing, with a ground via at each
+layer change, or move the track that cuts the reference. On one 4-layer
+board, a clock that had to pass another clock's inner-layer run hopped to the
+top layer under an inductor body and back.
+
 **Stackups.**
 
 - **2 layers:** parts and most signals on top. Keep the bottom as unbroken
