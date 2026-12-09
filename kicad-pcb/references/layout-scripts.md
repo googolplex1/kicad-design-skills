@@ -82,8 +82,10 @@ done: it shows crowded labels, odd rotations and long detours that no count
 catches. `--size MM` sets the side of the square, by default the target with
 2 mm around it. A part on the back is seen from below, with left and right
 swapped; `--side top` or `--side bottom` chooses. `-o FILE` names the
-picture, which by default goes to `views/TARGET.png` beside the board. Each
-view renders the board twice and takes a few seconds.
+picture, which by default goes to `views/TARGET.png` beside the board. The
+`views` folder holds a `.gitignore` that keeps Git out of it, so the project
+needs no entry of its own. Each view renders the board twice and takes a few
+seconds.
 
 `pcb_layout.py` never writes the board; `--view` writes only its picture. A
 layout script writes the board only in
@@ -279,7 +281,8 @@ Choose a candidate by editing the default in the script and running it on
 the board. Do not copy a candidate over the board: the script is the record.
 To compare copies made another way, such as with `layout.save(path)`, pass
 them to `pcb_layout.py --compare`. Delete the `candidates` folder once the
-choice is made.
+choice is made. Like `views`, it holds a `.gitignore`, so Git leaves it out
+until then.
 
 ## A new board
 

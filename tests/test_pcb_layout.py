@@ -16,7 +16,7 @@ from unittest import mock
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "kicad-pcb/scripts"))
 
-from pcblayout import Block, Layout, cli, compare, geometry, new_board, view
+from pcblayout import Block, Layout, candidates, cli, compare, geometry, new_board, view
 from pcblayout.geometry import with_corners as _with_corners
 from pcblint import cli as lint_cli
 from pcblint import drc, kicad_backend, placement, state
@@ -747,7 +747,7 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(self.board.read_bytes(), before)
         self.assertFalse(self.cache.exists())
         made = sorted(p.name for p in (self.board.parent / "candidates").iterdir())
-        self.assertEqual(made, ["smoke-rotation-0.kicad_pcb", "smoke-rotation-90.kicad_pcb"])
+        self.assertEqual(made, [".gitignore", "smoke-rotation-0.kicad_pcb", "smoke-rotation-90.kicad_pcb"])
         self.assertEqual(lines[-1], "Files: candidates/smoke-rotation-0.kicad_pcb, candidates/smoke-rotation-90.kicad_pcb")
         self.assertIn("no stored set yet", lines[0])
         self.assertEqual(lines[1].split(), ["current", "rotation=0", "rotation=90"])
@@ -793,6 +793,22 @@ class CompareTests(unittest.TestCase):
         lines = out.getvalue().splitlines()
         self.assertEqual(lines[1].split(), ["current", "by-hand"])
         self.assertEqual(lines[-1], "Files: by-hand.kicad_pcb")
+
+
+class UntrackedFolderTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_git_leaves_a_generated_folder_out(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder)
+            subprocess.run(["git", "init", "-q", str(project)], check=True)
+            made = candidates.untracked_folder(project / "views")
+            (made / "ic.png").write_bytes(b"png")
+            (project / "board.kicad_pcb").write_text("board", encoding="utf-8")
+            untracked = subprocess.run(["git", "-C", str(project), "status", "--porcelain", "--untracked-files=all"],
+                                       capture_output=True, text=True, check=True).stdout.split()
+            self.assertEqual(untracked, ["??", "board.kicad_pcb"])
+            candidates.untracked_folder(made)  # a second call keeps the folder and its file
+            self.assertEqual(sorted(p.name for p in made.iterdir()), [".gitignore", "ic.png"])
 
 
 class ProjectionTests(unittest.TestCase):
@@ -844,6 +860,7 @@ class ViewTests(unittest.TestCase):
             self.assertEqual(image.size, (view.PIXELS, view.PIXELS))
             colours = {colour for _, colour in image.getcolors(view.PIXELS * view.PIXELS) or []}
         self.assertIn(view.UNROUTED, colours)
+        self.assertEqual((self.board.parent / "views/.gitignore").read_text(encoding="utf-8").splitlines()[-1], "*")
         below = view.view(self.board, "R3", self.board.parent / "r3.png", size=6, side="bottom", pixels=120)
         self.assertIn("part R3, 6.0 mm square", below)
         self.assertIn("seen from below", below)

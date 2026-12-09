@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 import sys
 
-from .candidates import table
+from .candidates import table, untracked_folder
 from .geometry import turned_direction
 from .layout import Layout, PartInfo, natural
 from .tables import columns as _table
@@ -145,7 +145,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--size", type=float, help="with --view, the side of the square in mm")
     parser.add_argument("--side", choices=("top", "bottom"), help="with --view, the side to look at")
     parser.add_argument("-o", "--output", type=Path,
-                        help="with --view, the PNG file (default: views/TARGET.png beside the board)")
+                        help="with --view, the PNG file (default: views/TARGET.png beside the board, in a folder "
+                             "that Git leaves out)")
     args = parser.parse_args(argv)
     try:
         if args.compare:
@@ -153,7 +154,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if args.view:
             name = re.sub(r"[^A-Za-z0-9._-]+", "_", args.view).strip("_") or "view"
-            out = args.output or args.board.parent / "views" / f"{name}.png"
+            out = args.output or untracked_folder(args.board.parent / "views") / f"{name}.png"
             print(view(args.board, args.view, out, args.size, args.side))
             return 0
         layout = Layout(args.board)
