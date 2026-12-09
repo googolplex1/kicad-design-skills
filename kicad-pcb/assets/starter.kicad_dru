@@ -42,6 +42,9 @@
 
 # Parts away from the routed edge. Connectors overhang it on purpose;
 # add other deliberate edge parts, such as antenna modules, by reference.
+# DRC checks each courtyard twice: as the footprint and as its courtyard
+# shapes. A.Reference exempts both. memberOfFootprint() exempts only the
+# shapes, so without the A.Reference clause the connector is still reported.
 (rule "Parts clear of board edge, front"
   (layer "F.Courtyard")
   (condition "B.Layer == 'Edge.Cuts' && A.Reference != 'J*' && !A.memberOfFootprint('J*')")
