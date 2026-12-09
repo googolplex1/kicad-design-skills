@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import sys
 
+from . import plot
 from .candidates import table, untracked_folder
 from .geometry import turned_direction
 from .layout import Layout, PartInfo, natural
@@ -142,20 +143,35 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--view", metavar="TARGET",
                         help="write a PNG of a block, part, pad such as U1.7, or point such as 20,15, "
                              "cut from KiCad's 3D render, with the unrouted connections drawn over it")
-    parser.add_argument("--size", type=float, help="with --view, the side of the square in mm")
-    parser.add_argument("--side", choices=("top", "bottom"), help="with --view, the side to look at")
+    parser.add_argument("--copper", metavar="TARGET",
+                        help="write a flat PNG of the copper layers around a target, each layer in its colour, "
+                             "with drill holes and unrouted connections")
+    parser.add_argument("--layers", help="with --copper, the copper layers, comma-separated (default: all)")
+    parser.add_argument("--silk", metavar="TARGET",
+                        help="write a flat PNG of one side's silkscreen over its pads, fabrication outlines and "
+                             "courtyards around a target")
+    parser.add_argument("--size", type=float, help="with --view, --copper or --silk, the side of the square in mm")
+    parser.add_argument("--side", choices=("top", "bottom"), help="with --view, --copper or --silk, the side to look at")
     parser.add_argument("-o", "--output", type=Path,
-                        help="with --view, the PNG file (default: views/TARGET.png beside the board, in a folder "
-                             "that Git leaves out)")
+                        help="with --view, --copper or --silk, the PNG file (default: views/TARGET.png, "
+                             "TARGET-copper.png or TARGET-silk.png beside the board, in a folder that Git leaves out)")
     args = parser.parse_args(argv)
     try:
         if args.compare:
             print(table(args.board, [(path.stem, path) for path in args.compare], args.stage, args.config))
             return 0
-        if args.view:
-            name = re.sub(r"[^A-Za-z0-9._-]+", "_", args.view).strip("_") or "view"
-            out = args.output or untracked_folder(args.board.parent / "views") / f"{name}.png"
-            print(view(args.board, args.view, out, args.size, args.side))
+        picture = args.view or args.copper or args.silk
+        if picture:
+            name = re.sub(r"[^A-Za-z0-9._-]+", "_", picture).strip("_") or "view"
+            suffix = "-copper" if args.copper else "-silk" if args.silk else ""
+            out = args.output or untracked_folder(args.board.parent / "views") / f"{name}{suffix}.png"
+            if args.copper:
+                layers = [layer.strip() for layer in args.layers.split(",")] if args.layers else None
+                print(plot.copper(args.board, args.copper, out, layers, args.size, args.side))
+            elif args.silk:
+                print(plot.silkscreen(args.board, args.silk, out, args.size, args.side))
+            else:
+                print(view(args.board, args.view, out, args.size, args.side))
             return 0
         layout = Layout(args.board)
         if args.unrouted:

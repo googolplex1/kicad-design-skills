@@ -246,6 +246,9 @@ the pattern across the board.
 - Treat a screenshot as an example of a defect class when the user requests
   board-wide cleanup. Review the entire requested board for similar patterns,
   rather than repairing only the highlighted trace. Keep a local request local.
+- Look at routed copper with `pcb_layout.py board --copper BLOCK`, a flat
+  picture of the copper layers; the 3D `--view` hides copper under the mask.
+  Check markings with `--silk BLOCK`.
 - Run the quick check after each routing change and fix what it reports as
   new before moving on. A finding that the user agrees to keep gets a
   recorded reason, not `--accept`; see [the stored set](references/pcb-lint.md#the-stored-set).

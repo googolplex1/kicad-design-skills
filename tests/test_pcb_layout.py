@@ -17,7 +17,7 @@ from unittest import mock
 root = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(root / "kicad-pcb/scripts"))
 
-from pcblayout import Block, Layout, candidates, circle, cli, compare, geometry, new_board, view
+from pcblayout import Block, Layout, candidates, circle, cli, compare, geometry, new_board, plot, view
 from pcblayout.geometry import with_corners as _with_corners
 from pcblint import cli as lint_cli
 from pcblint import drc, kicad_backend, placement, state
@@ -929,6 +929,46 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual((projection.scale, projection.left, projection.top), (4.0, 20, 10))
         with self.assertRaisesRegex(RuntimeError, "does not match the board outline"):
             view._calibrate(image, (0.0, 0.0, 40.0, 40.0), mirrored=False)
+
+
+@unittest.skipUnless(HAS_PCBNEW and HAS_PILLOW, "needs KiCad's bundled Python with pcbnew and Pillow")
+class FlatPictureTests(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.board = Path(folder.name) / FIXTURE.name
+        shutil.copy2(FIXTURE, self.board)
+
+    def colours(self, path: Path) -> set[tuple[int, int, int]]:
+        """Return the colours a picture uses."""
+        from PIL import Image
+
+        with Image.open(path) as image:
+            return {colour for _, colour in image.convert("RGB").getcolors(800 * 800) or []}
+
+    def test_copper_shows_each_layer_in_its_colour_with_holes_and_unrouted_lines(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(cli.main([str(self.board), "--copper", "U1"]), 0)
+        lines = out.getvalue().splitlines()
+        self.assertTrue(lines[0].startswith("Wrote U1-copper.png: copper of part U1, "), lines[0])
+        self.assertIn("layers F.Cu red, B.Cu blue", lines[0])
+        used = self.colours(self.board.parent / "views/U1-copper.png")
+        self.assertIn((0, 0, 0), used)  # drill holes of the vias
+        self.assertTrue(any(r > 150 and g < 100 and b < 100 for r, g, b in used))  # F.Cu red
+        only = plot.copper(self.board, "R3", self.board.parent / "r3.png", ["B.Cu"], size=8)
+        self.assertIn("layers B.Cu blue", only)
+        self.assertIn("drawn in yellow: 1", only)  # R3.2 has no via to the ground pour
+        self.assertIn(view.UNROUTED, self.colours(self.board.parent / "r3.png"))
+        with self.assertRaisesRegex(ValueError, "no copper layer 'In1.Cu'"):
+            plot.copper(self.board, "U1", self.board.parent / "x.png", ["In1.Cu"])
+
+    def test_silkscreen_shows_markings_over_the_parts(self) -> None:
+        text = plot.silkscreen(self.board, "U1", self.board.parent / "u1.png")
+        self.assertTrue(text.startswith("Wrote u1.png: front silkscreen of part U1, "), text)
+        used = self.colours(self.board.parent / "u1.png")
+        self.assertIn(plot.PAPER, used)
+        self.assertIn(plot.SILK, used)  # U1's designator
+        self.assertIn("seen from below", plot.silkscreen(self.board, "U1", self.board.parent / "b.png", side="bottom"))
 
 
 @unittest.skipUnless(HAS_PCBNEW and HAS_PILLOW, "needs KiCad's bundled Python with pcbnew and Pillow")

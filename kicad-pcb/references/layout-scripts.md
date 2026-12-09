@@ -55,6 +55,8 @@ python scripts/pcb_layout.py board.kicad_pcb U1 J2        # pads and shape of U1
 python scripts/pcb_layout.py board.kicad_pcb --unrouted   # what is unrouted and what is in the way
 python scripts/pcb_layout.py board.kicad_pcb --compare a.kicad_pcb b.kicad_pcb   # copies side by side
 python scripts/pcb_layout.py board.kicad_pcb --view buck  # a picture of block buck: views/buck.png
+python scripts/pcb_layout.py board.kicad_pcb --copper buck --layers In2.Cu,B.Cu   # its copper: views/buck-copper.png
+python scripts/pcb_layout.py board.kicad_pcb --silk buck  # its silkscreen over the parts: views/buck-silk.png
 python place.py board.kicad_pcb                           # your script; it saves the board
 python scripts/pcb_check.py board.kicad_pcb --stage placement
 ```
@@ -87,7 +89,18 @@ picture, which by default goes to `views/TARGET.png` beside the board. The
 needs no entry of its own. Each view renders the board twice and takes a few
 seconds.
 
-`pcb_layout.py` never writes the board; `--view` writes only its picture. A
+The 3D view hides copper under the solder mask. For routing, `--copper
+TARGET` draws the copper layers flat instead: each layer in KiCad's colour,
+zone fills as a tint and tracks, pads and vias strongly, drill holes black,
+the outline and courtyards as thin lines and unrouted connections yellow.
+`--layers` picks the layers, such as a signal layer and its reference plane.
+For markings, `--silk TARGET` draws one side's silkscreen in black over the
+pads, the fabrication layer and the courtyards, so that a reader can see
+which marking belongs to which part. Both take `--size`, `--side` and `-o`
+as `--view` does, need no `kicad-cli` and take a second or less.
+
+`pcb_layout.py` never writes the board; `--view`, `--copper` and `--silk`
+write only their picture. A
 layout script writes the board only in
 `save()`, after every line ran without an error, so a failed script leaves
 the board as it was. Close the board in KiCad's editor first, or reload it
