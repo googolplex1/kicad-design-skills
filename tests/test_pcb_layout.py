@@ -260,6 +260,18 @@ class LayoutTests(unittest.TestCase):
         self.layout.place("C1", 10, 10, side="back")
         self.assertEqual(self.layout.problems(), [outside])
 
+    def test_courtyards_that_touch_count_as_overlapping_as_drc_counts_them(self) -> None:
+        # KiCad builds a courtyard polygon 5 um inside its drawn line: U1's ends at x 12.045 and
+        # y 10.845, and C1's reaches 1.045 and 0.545 from its origin.
+        touch = ("C1", "U1", 0.0, 0.0)
+        self.layout.place("C1", 13.09, 10.0)  # along U1's right side
+        self.assertEqual(self.layout.overlaps(), [touch])
+        self.assertEqual(self.layout.problems(), ["C1 and U1 courtyards touch, which DRC reports as an overlap"])
+        self.layout.place("C1", 13.09, 11.39)  # corner to corner
+        self.assertEqual(self.layout.overlaps(), [touch])
+        self.layout.place("C1", 13.091, 10.0)  # 1 um apart
+        self.assertEqual(self.layout.overlaps(), [])
+
     def test_at_edge_turns_the_named_side_outwards_and_meets_the_edge(self) -> None:
         def state() -> tuple[float, tuple[float, ...], bool, bool]:
             """Return C1's rotation and box, and whether its pad 1 lies above and left of its pad 2."""

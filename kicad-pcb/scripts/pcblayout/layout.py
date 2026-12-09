@@ -1090,24 +1090,34 @@ class Layout:
     # Checking and saving
 
     def overlaps(self) -> list[tuple[str, str, float, float]]:
-        """Return the pairs of parts on one side whose courtyards overlap, with the overlap of their boxes.
+        """Return the pairs of parts on one side whose courtyards overlap or touch, with the overlap of their boxes.
 
         Each entry is (part, other part, overlap along x, overlap along y)
         in mm. Moving one part of a pair by either size clears the overlap.
+        Courtyards that only touch, along an edge or at one corner, count
+        too, because KiCad's DRC reports them as overlapping: their entry
+        has 0.0 for both sizes, and moving either part away by any distance
+        clears it. Parts without a courtyard are compared by their boxes.
         """
         found = []
         parts = [(fp, self._box(fp), self._courtyard(fp)) for fp in self._board.GetFootprints()]
         for index, (fp, box, polygons) in enumerate(parts):
             for other, other_box, other_polygons in parts[index + 1:]:
+                if fp.IsFlipped() != other.IsFlipped():
+                    continue
                 wide = min(box[2], other_box[2]) - max(box[0], other_box[0])
                 high = min(box[3], other_box[3]) - max(box[1], other_box[1])
-                if fp.IsFlipped() != other.IsFlipped() or wide <= 0 or high <= 0:
+                if polygons is None or other_polygons is None:
+                    if wide > 0 and high > 0:
+                        found.append((str(fp.GetReference()), str(other.GetReference()), wide, high))
                     continue
-                if polygons is not None and other_polygons is not None:
-                    shared = self._kicad.SHAPE_POLY_SET(polygons)
-                    shared.BooleanIntersection(other_polygons)
-                    if shared.Area() / 1e12 < 1e-6:
-                        continue
+                # DRC's own test: courtyards collide when no gap is left between them.
+                if wide < 0 or high < 0 or not polygons.Collide(other_polygons, 0):
+                    continue
+                shared = self._kicad.SHAPE_POLY_SET(polygons)
+                shared.BooleanIntersection(other_polygons)
+                if shared.Area() / 1e12 < 1e-6:
+                    wide = high = 0.0
                 found.append((str(fp.GetReference()), str(other.GetReference()), wide, high))
         return found
 
@@ -1127,7 +1137,8 @@ class Layout:
         authority; this list only spares a script's author from working out
         collisions by hand.
         """
-        found = [f"{first} and {second} overlap by {wide:.2f} mm along x and {high:.2f} mm along y"
+        found = [f"{first} and {second} courtyards touch, which DRC reports as an overlap" if wide == high == 0.0
+                 else f"{first} and {second} overlap by {wide:.2f} mm along x and {high:.2f} mm along y"
                  for first, second, wide, high in self.overlaps()]
         outside = self.outside()
         if outside:

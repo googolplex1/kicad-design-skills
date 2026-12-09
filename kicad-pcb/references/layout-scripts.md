@@ -138,7 +138,7 @@ command, `pads()`, `nets()` and `unrouted()` print these names.
 | `part(ref)`, `pad("U1.7")`, `pads(ref)`, `nets()`, `own_frame(ref)`, `blocks()` | Return current positions, sizes, nets and blocks, and a part's shape at rotation 0, for your own calculations in the script. |
 | `courtyard_area(ref)`, `board_area()` | Return the area of a part's courtyard and the area inside the outline, in square millimetres. A part without a courtyard counts with its box; a footprint without pads, such as a logo, counts as 0. `board_area()` is `None` without an outline. |
 | `unrouted()`, `explain(connection)` | Return the unrouted connections and what lies along one of them, as `--unrouted` prints them. |
-| `problems()`, `save(path=None)` | `save` refills zones, writes the board and prints one summary line, the problems, each block's parts and unrouted connections inside it, the parts in no block, and the unrouted connections when there are 10 or fewer. A problem is a pair of overlapping parts with the size of the overlap, or a part off the board. With `path` it writes a copy and leaves the board as it was. |
+| `problems()`, `save(path=None)` | `save` refills zones, writes the board and prints one summary line, the problems, each block's parts and unrouted connections inside it, the parts in no block, and the unrouted connections when there are 10 or fewer. A problem is a pair of parts whose courtyards overlap, with the size of the overlap, or only touch, which DRC reports as an overlap too; or a part off the board. With `path` it writes a copy and leaves the board as it was. |
 
 Without `width`, `size` or `drill`, the net class's values apply. A mistake,
 such as an unknown part or a pad on the wrong net, raises `ValueError` with
