@@ -24,6 +24,7 @@ from collections import Counter
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 import fnmatch
+import importlib
 from itertools import pairwise
 import math
 from pathlib import Path
@@ -161,6 +162,25 @@ def _pcbnew() -> Any:
     if not major.isdigit() or int(major) < MIN_KICAD:
         raise RuntimeError(f"pcbnew {pcbnew.Version()} found; layout scripts need KiCad {MIN_KICAD} or later")
     return pcbnew
+
+
+# Modules that KiCad's bundled Python provides on Windows but a system Python with pcbnew may lack, by package name.
+PACKAGES = {"PIL": "Pillow", "numpy": "numpy"}
+
+
+def require(purpose: str, *modules: str) -> None:
+    """Raise RuntimeError, naming the purpose and the package, when one of the modules cannot be imported.
+
+    Called before any work, so that a missing package is reported at once
+    and not as a missing ``pcbnew``.
+    """
+    for module in modules:
+        try:
+            importlib.import_module(module)
+        except ImportError:
+            package = PACKAGES.get(module, module)
+            raise RuntimeError(f"{purpose} needs {package}, which KiCad's bundled Python provides; run with that "
+                               f"Python, or install {package} into this one") from None
 
 
 def new_board(board: str | Path, copper_layers: int = 2, thickness: float = 1.6) -> Path:

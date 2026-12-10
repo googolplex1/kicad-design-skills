@@ -17,7 +17,7 @@ import tempfile
 from typing import Any
 
 from .geometry import Rect, segment_meets_box
-from .layout import Layout
+from .layout import Layout, require
 
 PIXELS = 800
 MARGIN_MM = 2.0
@@ -124,10 +124,8 @@ def view(board: str | Path, target: str, out: str | Path, size: float | None = N
         The ``kicad-cli`` executable; found as the check command finds it
         when not given.
     """
-    try:
-        from PIL import Image, ImageDraw  # type: ignore[import-not-found, unused-ignore]
-    except ImportError:
-        raise RuntimeError("views need Pillow, which KiCad's bundled Python provides; run with that Python") from None
+    require("a view", "PIL")
+    from PIL import Image, ImageDraw  # type: ignore[import-not-found, unused-ignore]
 
     from pcblint.drc import find_kicad_cli
 

@@ -171,7 +171,17 @@ def place_designators(layout: Layout, parts: Iterable[str] | None = None, size: 
     inside_area
         Courtyard area in mm² from which a part without room beside it may
         take its designator inside its own outline.
+
+    Raises
+    ------
+    RuntimeError
+        If Pillow or numpy is missing; KiCad's bundled Python provides both.
+    ValueError
+        If the board has no outline.
     """
+    from .layout import require
+
+    require("placing designators", "numpy", "PIL")
     kicad, board = layout._kicad, layout._board  # the helper's own board
     box = layout.board_box()
     if box is None:

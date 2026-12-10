@@ -946,6 +946,33 @@ class ProjectionTests(unittest.TestCase):
             view._calibrate(image, (0.0, 0.0, 40.0, 40.0), mirrored=False)
 
 
+class MissingPackageTests(unittest.TestCase):
+    """A Python with pcbnew but without Pillow or numpy is told which package is missing, before any work."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.folder, ignore_errors=True)
+        self.board = self.folder / "missing.kicad_pcb"  # never loaded: the check comes first
+
+    def test_pictures_name_pillow(self) -> None:
+        with mock.patch.dict(sys.modules, {"PIL": None}):
+            with self.assertRaisesRegex(RuntimeError, "^a copper picture needs Pillow, which KiCad's bundled Python"):
+                plot.copper(self.board, "U1", self.folder / "u1.png")
+            with self.assertRaisesRegex(RuntimeError, "^a view needs Pillow"):
+                view.view(self.board, "U1", self.folder / "u1.png")
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(cli.main([str(self.board), "--silk", "U1"]), 2)
+        self.assertIn("pcb_layout.py: a silkscreen picture needs Pillow", err.getvalue())
+        self.assertNotIn("pcbnew", err.getvalue())
+
+    def test_designator_placement_names_numpy(self) -> None:
+        from pcblayout import markings
+
+        with (mock.patch.dict(sys.modules, {"numpy": None}),
+              self.assertRaisesRegex(RuntimeError, "^placing designators needs numpy")):
+            markings.place_designators(mock.Mock())
+
+
 @unittest.skipUnless(HAS_PCBNEW and HAS_PILLOW, "needs KiCad's bundled Python with pcbnew and Pillow")
 class FlatPictureTests(unittest.TestCase):
     def setUp(self) -> None:

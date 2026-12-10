@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from .geometry import Rect, segment_meets_box
-from .layout import Layout
+from .layout import Layout, require
 from .view import MARGIN_MM, MIN_SIZE_MM, PIXELS, UNROUTED, region
 
 # KiCad's default layer colours, so that a picture reads like the editor.
@@ -163,6 +163,7 @@ def copper(board: str | Path, target: str, out: str | Path, layers: Sequence[str
     default all of them; ``side`` is ``top`` (the default) or ``bottom``,
     which mirrors the picture as seen from below.
     """
+    require("a copper picture", "PIL")
     import pcbnew  # type: ignore[import-not-found]
 
     layout = Layout(board)
@@ -207,6 +208,7 @@ def silkscreen(board: str | Path, target: str, out: str | Path, size: float | No
     marking belongs to which part. A part on the back, or ``side="bottom"``,
     shows the back side as seen from below.
     """
+    require("a silkscreen picture", "PIL")
     import pcbnew  # type: ignore[import-not-found]
 
     layout = Layout(board)

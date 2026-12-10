@@ -184,8 +184,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(unrouted(layout, args.block))
         else:
             print(pads(layout, args.parts) if args.parts else overview(layout))
-    except ImportError:
-        print("pcb_layout.py needs the pcbnew module; run it with KiCad's bundled Python", file=sys.stderr)
+    except ImportError as error:
+        print(f"pcb_layout.py needs the {error.name or 'pcbnew'} module; run it with KiCad's bundled Python",
+              file=sys.stderr)
         return 2
     except (OSError, RuntimeError, ValueError) as error:
         print(f"pcb_layout.py: {error}", file=sys.stderr)
