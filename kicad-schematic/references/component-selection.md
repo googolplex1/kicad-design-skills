@@ -42,6 +42,14 @@ expensive part or extra circuitry. State what calibration can remove and what
 remains. Do not equate ADC resolution with system accuracy or claim calculated
 performance as a measurement.
 
+For a number that decides a part choice or a timing limit, read the rendered
+datasheet table with its headings and footnotes, not extracted text alone.
+Text extraction can merge a superscript footnote mark into the value, so that
+1 ppm/°C with footnote 1 reads as 11. Record the test conditions, and whether
+the number is typical, a production-tested limit, or guaranteed by design but
+not tested. A clock rate printed in the typical column is not a limit, and a
+revision note about a rated throughput does not make it one.
+
 ## Select and consolidate by requirements
 
 - Reuse qualified BOM items where their requirements overlap. Common value and
@@ -81,6 +89,22 @@ order quantities, packaging, assembly setup and shipping when claiming total
 cost. Stock at a different distributor or a different suffix is not proof that
 the chosen item is purchasable through the project's sourcing route.
 
+Keep each part's evidence in separate steps, because any one can be missing
+while the others pass:
+
+| Step | Meaning |
+| --- | --- |
+| Ordering evidence | The complete orderable code, packing suffix included (such as `,215` or `-TAP`), is offered by the chosen supplier |
+| Family evidence | The manufacturer's datasheet for the family gives the electrical limits; it may not list the packing suffixes |
+| Datasheet stored | A copy of the manufacturer's PDF is kept with the part record |
+| Footprint checked | Pad numbers, and where needed geometry, as in [completion checks](completion-checks.md#package-identity-check) |
+| Mapping active | The project's schematic actually uses this symbol and footprint; a symbol saved in a library is not yet in use |
+
+Keep the complete orderable code as the part's identity. If a parts database
+refuses a datasheet because the PDF does not list the packing suffix, record
+the PDF as family evidence. Do not shorten the code to make the tool accept
+it, and do not weaken the tool's identity check.
+
 Missing search results alone do not prove EOL. Confirm status and distinguish
 unavailable, obsolete, unverified and unsuitable. Recheck volatile availability
 before ordering when ordering is in scope. For schematic-only work, provisional
@@ -89,3 +113,25 @@ choices may remain clearly marked; do not describe that as an order-ready BOM.
 Record justified departures from soft preferences with the chosen part or in
 existing project notes. Carry package/footprint assumptions and unresolved
 sourcing choices forward so PCB work does not silently turn them into facts.
+
+### Price several boards or builds together
+
+A pricing or stock tool works on one line per orderable part, and may limit how
+many lines it takes. List placements per board, then group them by orderable
+code before calling it:
+
+- Keep every placement traceable with a board-qualified reference, such as
+  `main.R3` or `sensor.C1`.
+- Multiply by the number of builds once, when grouping, not in each board's
+  list. A board built twice, or in two versions, counts each build's fitted
+  parts.
+- Pool stock across all boards. Previewing each board separately counts the
+  same stock again for every board.
+- Reconcile each line separately as available, reserved for other work,
+  protected from use, used by this design and short. A pooled preview that
+  calls a line short can hide that part of its quantity is in stock.
+
+Include in the grouped list a part that one version fits and another leaves
+out, counted only for the builds that fit it. List a connector position
+where wires are soldered directly as a position without a part, so that it is
+not mistaken for a missing orderable code.

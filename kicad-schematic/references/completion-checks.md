@@ -50,10 +50,32 @@ them. Each applies only where the design has the feature in question:
 - **Hardware or firmware:** where a default or idle state can come from a
   component or from firmware, decide which during schematic work and record
   it. A part that is decided after layout may no longer fit.
+- **Stopped clock or ramp:** where a clock, oscillation or ramp can stop,
+  find the DC state it stops in, in either direction, and compute the
+  sustained power in each part and the logic levels that result. A resistor
+  sized for brief pulses can overheat when the ramp stops at full supply:
+  17 V across 1 kΩ is 289 mW.
+- **Driver off, receiver on:** where a driving part can be unpowered while
+  its receiver is powered, compare the driver's leakage allowance with the
+  pull that is meant to set the level, and compute the logic margin. Weak
+  internal pulls of a few megohms may not win. Repeat for every source that
+  stays connected while a rail collapses.
 
 Footprints, firmware, PCB layout, simulations and hardware qualification may
 remain outside a schematic-only brief. State their status without treating them
 as either completed work or permission to omit schematic essentials.
+
+When a circuit is simulated, a passing run can still miss the failure that
+matters. ERC catches none of these:
+
+- **Coupled loops:** for analog loops that act on each other, such as two
+  tracking supply rails, check how they move together as well as apart. Good
+  bypassing between the rails does not stop both from oscillating together.
+- **Sampled paths:** check the value at the actual sampling instant, after
+  different preceding states, such as alternating and repeated switch
+  histories, not after one steady pattern.
+- **Numerical results:** reject a DC solution the real circuit cannot reach,
+  and repeat a run with a smaller timestep before reporting a peak value.
 
 When component selection is in scope, apply [component selection](component-selection.md):
 justify added circuitry and cost-sensitive choices, distinguish exact-MPN from
@@ -116,6 +138,15 @@ map and its unconnected disposition in native export/ERC. Do not require it to
 join a net just to satisfy a pin count. For schematic-only work, track
 unassigned/unverified footprints separately.
 
+Matching pad numbers do not check a footprint's geometry. Two versions of a
+connector can have the same pads, shield legs included, with the legs 15.8 mm
+apart in one and 16.0 mm in the other. For connectors, marked inductors and
+parts with nonstandard lands, compare one or two dimensions specific to the
+package, and its orientation mark, against the manufacturer's drawing. Record
+each footprint's status: not assigned, pad numbers match, or geometry checked
+against a named drawing. "Pad numbers match, geometry provisional" is a valid
+status to hand on to PCB work.
+
 ## Connectivity independent of the generator
 
 Derive a small set of meaningful expectations from device requirements and
@@ -127,6 +158,16 @@ same drawing recipe only test serialization and cannot expose a design omission.
 
 For shared or stacked supply pins, reconcile physical pin groups with bypass
 ownership. One visible supply pin must not erase required per-pin bypassing.
+
+Where the manufacturer asks for a particular capacitor at one pin, such as a
+separate capacitor at a core supply pin far from the regulator, record for
+that pin the part that serves it, its effective value at its bias voltage and
+where it must sit. Say whether the datasheet requires it or only recommends
+it. Capacitors on one net can have different jobs: a regulator's input, its
+output and that distant pin. After export, check that each recorded
+designator is still on the rail the record names, so that renumbering cannot
+quietly move a job to another part.
+
 Read any firmware startup note against the actual enable, reset and translator
 connections; ensure the stated controls can act in the states described.
 
