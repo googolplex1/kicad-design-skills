@@ -7,7 +7,7 @@ skill. A schematic-only request does not require implementing a PCB.
 
 ## What to carry forward
 
-- The same project-level brief, including assembly/package preferences,
+- The same design brief, shared by all of a design's boards, including assembly/package preferences,
   manufacturing choices, hard constraints and unresolved decisions. Do not
   repeat the interview at the PCB stage.
 - Exact package/footprint choices and their verification status, including

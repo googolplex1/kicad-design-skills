@@ -17,6 +17,7 @@ checks. Resolve correctable failures before calling the requested work complete.
 | Electrical prerequisites | Exact-part supply, support-component, logic-level and startup requirements are reconciled with the actual circuit | Known required circuit absent, operation depends on an enable/reset path that cannot work |
 | ERC | Native hierarchy-wide report; disposition for each remaining finding and deliberate suppression | Unexplained errors, indiscriminate passive pin types or power flags used to conceal missing circuitry |
 | Reading and layout | Final root and every sheet inspected at overview and readable detail scale | Unconnected overview boxes, hidden local topology, illegible pins/fields, missing bypass ownership |
+| Board-to-board connections | For several boards: each harness table agrees with both boards' exported nets, in every variant that can be connected | Pin order reversed at one end, two drivers on one line in some variant, a plug that fits a port it can damage |
 | Delivery | Project and local libraries open with portable references; actual checks and remaining engineering limits are recorded | Claiming a concept is an implemented schematic, or claiming measured/validated performance without evidence |
 
 The circuit-requirement check is proportional to the parts and requested scope,
@@ -133,6 +134,41 @@ Remove superseded drawing leftovers once their replacement is connected. A
 no-connect marker explains an intentionally unused pin; it is not a substitute
 for finishing or removing an abandoned resistor, capacitor or inductor. Retain
 optional/DNP circuits only when their connections and purpose are explicit.
+
+## Board-to-board connections
+
+A netlist only covers one board, so an error between boards passes every
+single-board check. Define each cable or board-to-board connector in a harness
+table before drawing either end, pin by pin:
+
+| Pin | Signal | Driven by | Rail and return | While one side is off or unconfigured | Note |
+| --- | --- | --- | --- | --- | --- |
+| 1 | +12V | Supply | Return on pin 2 | Absent | 300 mA maximum |
+| 2 | GND | | | | Analog return |
+| 3 | DRIVE | Main | ±12 V, return on pin 2 | Main's pull-down holds it at 0 V | |
+| 4 | REF_N | Main, or the sensor in version B | ±12 V, return on pin 2 | Undriven | Never both drivers: version B leaves out main's R9 |
+| 5 | | | | | Unused, unconnected on both boards |
+
+Then check, from each board's exported netlist rather than from matching
+label names:
+
+- **Both ends:** each pin of each end is on the net the table names, counted
+  in the same direction on both connectors unless the table says otherwise.
+- **Returns:** each signal's return contact is the one the table names; an
+  analog and a digital return swapped at one end still look connected.
+- **Variants:** for every combination of boards and population variants that
+  can be connected, no line has two drivers, and every line has the source it
+  needs. Two boards that each fit a driver for the same line pass both
+  single-board checks.
+- **States:** what each line does while one side is unpowered or its logic is
+  unconfigured: back-powering through protection diodes, and an unpowered
+  driver's leakage against the receiver's pull.
+- **Physical fit:** group the ports by pitch, contact count and key. For each
+  port that accepts another port's plug, check the result of plugging in the
+  wrong cable, the right cable reversed, and either cable shifted by one pin.
+  Where that can damage a board, such as a power cable that also fits a debug
+  header and puts its supply on a 3.3 V rail, specify distinct keys, different
+  contact counts or soldered leads, and record the choice.
 
 ## Visual acceptance questions
 

@@ -7,7 +7,8 @@ description: >-
   explicit decoupling ownership, and symbols arranged for their circuit role.
   Use for schematic creation, architecture, component selection, and custom-symbol
   planning. For existing-sheet cosmetic cleanup or design review alone, use the dedicated
-  KiCad cleanup or analysis skill instead. Multi-board implementation is out of scope.
+  KiCad cleanup or analysis skill instead. A design of several boards becomes one
+  KiCad project per board under one shared brief.
 ---
 
 # KiCad schematic creation
@@ -43,10 +44,10 @@ an existing project without silently restyling unrelated sheets.
 
 Extract known functions, interfaces, rails, critical performance requirements,
 parts/package variants, and intended KiCad version from the request and project.
-Establish one project-level preference brief using [project brief](references/project-brief.md)
+Establish one preference brief for the design using [project brief](references/project-brief.md)
 before consequential component selection. Reuse answers already in the request
-or project; ask the remaining relevant questions together, once per project,
-not per component or again at the PCB stage. Record hard constraints separately
+or project; ask the remaining relevant questions together, once per design,
+not per component, per board or again at the PCB stage. Record hard constraints separately
 from preferences and delegated choices. Continue independent work while answers
 are pending; do not silently turn assumptions into user requirements.
 
@@ -69,11 +70,27 @@ mounting/enclosures, replaceable modules, or explicit board-to-board connectors.
 Notify the user with the evidence and candidate boundary if multiple projects
 appear appropriate. Complexity or galvanic isolation alone does not establish
 that need; a remote head might be passive and need no PCB. Continue architecture
-work independent of the unresolved boundary. If multiple boards are confirmed,
-summarize their functions and connector/interface boundary, then hand off the
-multi-board implementation. Do not create separate projects or silently choose
-one board to implement. This skill can create a selected board's schematic once
-the user's request establishes which board is in scope.
+work independent of the unresolved boundary.
+
+When the user names the boards, or confirms a proposed split, design each board
+as its own KiCad project with this skill. Do not silently choose one board to
+implement, or merge boards the user named separately. Keep for all of them:
+
+- **One shared brief.** Record the common constraints once and each board's
+  differences after them, as [project brief](references/project-brief.md#several-boards)
+  describes.
+- **A board index.** A short table in the project notes lists each project,
+  its function, its alternatives and the boards it connects to. Keep it current
+  as boards are added or split.
+- **One harness table per board-to-board connection.** Define it before
+  drawing either end, and check both ends against it, as
+  [completion checks](references/completion-checks.md#board-to-board-connections)
+  describe.
+
+Finish one board's circuit far enough to fix its connectors before drawing the
+boards that plug into it. Checks that span boards, such as a power budget, a
+shared reference or a signal that crosses a cable, use the board index to find
+every board involved.
 
 ## 2. Plan sheets before placing parts
 
@@ -219,7 +236,8 @@ circuit implementation remains feasible. Bench measurements, firmware, and PCB
 release checks remain separate when they were not requested.
 
 Deliver the editable project and custom libraries when creation was requested,
-plus useful rendered views and a concise validation summary. If only planning
+plus useful rendered views and a concise validation summary. For several
+boards, deliver each project, the board index and the harness tables. If only planning
 was requested, deliver the sheet map and design decisions without inventing a
 completed project. Report actual tool gaps explicitly rather than silently
 substituting a plan for a requested schematic.

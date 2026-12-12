@@ -1,6 +1,8 @@
-# One preference brief per project
+# One preference brief per design
 
-Establish this once before consequential part and package choices. Read the
+Establish this once before consequential part and package choices. A design is
+what the user asked for: one board, or several boards that work together, each
+its own KiCad project. All of them share the one brief. Read the
 request and existing project notes first. Ask only unanswered, relevant prompts
 in a compact batch; if the answers are already known, ask nothing. Reuse the
 brief through schematic, BOM, PCB and ordering work, including later chats on
@@ -68,6 +70,33 @@ affect the design or the requested release, not as trivia before drawing.
 These supplement the technical requirements; package preferences cannot replace
 an input-range or supply requirement. Defer questions that cannot yet affect a
 choice, and do not send this entire list just because fields are blank.
+
+## Several boards
+
+When a design has several boards, write the brief once. Record what every board
+shares first: assembly method, package limits, suppliers and budget. Then record
+only what differs, board by board:
+
+- **Exceptions:** a board that allows smaller passives for density, or needs
+  through-hole parts for current or strain.
+- **Builds:** how many of each board, including a board fitted twice and a board
+  built in two alternative versions.
+- **Population variants:** parts fitted or left out (DNP) for one variant, and
+  which parts must change together.
+- **Powered together:** which boards and variants run at the same time, and
+  which never do. Power budgets and shared references add up only the loads
+  that are actually present together.
+
+A short table can hold this, beside the board index:
+
+| Board | Builds | Differs from the shared brief | Powered together with |
+| --- | --- | --- | --- |
+| Main | 2: version A and version B | Version B leaves out R1–R2 and fits R6 | One sensor, the supply |
+| Sensor A | 1 | 0402 passives allowed for density | Main |
+| Sensor B | 1 | None | Main, never at the same time as sensor A |
+| Supply | 1 | Through-hole rectifiers | Main |
+
+Ask the brief's questions once for the whole design, not once per board.
 
 ## Persist and apply the answers
 

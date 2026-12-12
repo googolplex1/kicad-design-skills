@@ -11,8 +11,8 @@ Agent instructions for readable schematics and practical PCB layouts, by
 The schematic skill emphasizes functional hierarchy, visible local circuits,
 recognizable symbols, clear label geometry and explicit decoupling ownership.
 The PCB skill carries that intent through placement, routing and assembly.
-Both use one project-level preference brief; preferences are established once
-per project and retained through schematic and PCB work.
+Both use one preference brief per design; preferences are established once,
+for all of a design's boards, and retained through schematic and PCB work.
 
 ## Using the skills
 

@@ -5,6 +5,7 @@ Terms with a settled meaning in these skills.
 | Term | Meaning |
 | --- | --- |
 | Anchor part | The part placed first in a functional block, usually the one with the most connections, such as an MCU or converter IC. The block is arranged around it. |
+| Board index | For a design of several boards: a short table in the project notes that lists each board's KiCad project, its function, its alternative versions and the boards it connects to. |
 | Block | A functional block as the layout helper records it: a named KiCad group of parts around an anchor part. A layout script places and routes the block's parts in the anchor's own coordinates, as the anchor lies at rotation 0, so moving or turning the anchor moves or turns the whole block. |
 | Canary rule | A custom DRC rule that always produces a violation. If it does not appear in the report, KiCad did not load the rule file. |
 | Candidate | A copy of a board that holds one alternative layout, such as a block turned another way. The layout helper's `compare` builds candidates in a `candidates` folder beside the board and measures each against the board's stored set without changing either. |
@@ -18,10 +19,11 @@ Terms with a settled meaning in these skills.
 | Floorplan | The assignment of functional blocks to board regions before individual parts are placed. |
 | Frame | A set of coordinates in a layout script measured from a point and turned by a rotation. A block is a frame measured from its anchor part. |
 | Full check | `pcb_check.py --full`: the PCB linter, KiCad's DRC with schematic parity beside it, and a canary check that the custom rule file loads. Run at the end of a stage, with `--strict`, and at milestones. |
+| Harness table | The definition of one board-to-board connection, pin by pin: signal, which side drives it, its rail and return, its state while either side is unpowered, unused contacts and driver combinations that must never occur. Both ends are checked against it. |
 | Hot loop | The current loop in a switching converter that carries switched current, such as the input capacitor and both switches of a buck converter. |
 | Pin-owned part | A part that serves one specific pin, such as a decoupling capacitor, feedback divider, crystal, series resistor or ESD diode. It belongs next to that pin. |
 | Placement review | The measured check of a placement before routing: pin ownership, ratsnest crossings and length, signal flow, rotation and alignment. |
-| Project brief | The one project-level record of constraints and preferences, reused through schematic, PCB and ordering. |
+| Project brief | The one record of a design's constraints and preferences, reused through schematic, PCB and ordering. A design of several boards has one brief: the shared constraints once, then each board's differences. |
 | Quick check | `pcb_check.py` without `--full`: the PCB linter alone, compared with its stored set. Run after each placement or routing change. |
 | Reference plane | The copper area, usually ground, that carries a signal's return current directly under its trace. |
 | Run | A continuous routed path between meaningful endpoints such as pads, vias and branch points. Not a single KiCad track segment, and not a whole net. |
