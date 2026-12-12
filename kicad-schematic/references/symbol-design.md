@@ -112,14 +112,16 @@ completed schematic. Do not use composite text such as `C6/C7` or `GND balls`
 as a physical pin number; use a supported stack that exports real pin identities.
 
 Use [check_pinmap.py](../scripts/check_pinmap.py) to compare a sourced expected
-pin map with a complete `kicad-tool sch query lib-symbol ... --format json`
-result. Query the full embedded library symbol, not just one placed unit. The
-helper accepts flattened physical records, reports missing/unexpected numbers,
-name mismatches and duplicate records, and returns nonzero on a mismatch. See
+pin map with the part in KiCad's XML netlist of the whole project, or with a
+complete `kicad-tool sch query lib-symbol ... --format json` result. From the
+netlist it checks the library symbol, the part's units and the net of every
+pin, so it also finds units never placed and pins with nothing attached. The
+query covers the library symbol only: query the full embedded symbol, not just
+one placed unit, and confirm units and connections separately. The helper
+reports missing/unexpected numbers, name mismatches and duplicate records, and
+returns nonzero on a mismatch. See
 [completion checks](completion-checks.md#package-identity-check) for its input
-format and limits, including intentionally unconnected pins. Also confirm intended
-units are placed and native exports preserve their pin mapping; a complete library
-alone cannot establish instance completeness or connectivity.
+format and limits, including intentionally unconnected pins.
 
 Store new/adapted symbols in a project-local `.kicad_sym` library and register it
 through the project library table with portable paths such as `${KIPRJMOD}`.

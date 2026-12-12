@@ -108,7 +108,26 @@ Example expected-map JSON (illustrative three-pin device):
 }
 ```
 
-Using actual absolute paths and the installed CLI:
+With KiCad alone, compare against the native netlist of the whole project,
+exported from its root, using actual absolute paths:
+
+```text
+kicad-cli sch export netlist --format kicadxml -o <net.xml> <root.kicad_sch>
+python <skill>/scripts/check_pinmap.py <expected.json> <net.xml> --ref U8 --footprint <footprint.kicad_mod>
+```
+
+It compares the map with three views of the part that can disagree: the
+library symbol's pins, the part's pins per unit, and the net each pin is on.
+A pin can be present in the first two and still have nothing attached. The
+report fails on pins that are missing or misnamed in any view, pins with
+nothing attached and no no-connect mark, pins on no net at all (usually a
+unit never placed), and no-connect pins that sit on a net. Pins with a
+no-connect mark are listed under `marked_unused` for review against the
+design. An unnamed pin reads as `~`; accept it with `"aliases": ["~"]`.
+`--footprint` compares the numbered pads with the pins and lists pads that
+share a number, such as a tab, and unnumbered pads such as paste openings.
+
+With `kicad-tool`, query the library symbol instead:
 
 ```text
 kicad-tool sch query lib-symbol <sheet.kicad_sch> <Library:Part> --format json

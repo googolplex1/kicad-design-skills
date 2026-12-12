@@ -126,7 +126,8 @@ with the limitation, rather than reporting checks as passed.
 If an automated inspector stalls, bound its run and use an available native
 render for the visual check; do not repeatedly wait on the same failing route.
 Record the unavailable score separately from whether the pages were inspected.
-The [pin-map helper](../scripts/check_pinmap.py) reads structured query JSON and
-a separately sourced expected map, never schematic text. Generator manifests
+The [pin-map helper](../scripts/check_pinmap.py) reads `kicad-tool`'s query
+JSON or KiCad's XML netlist, and a separately sourced expected map, never
+schematic text. Generator manifests
 and pin inventories describe what was generated; by themselves they cannot
 establish which pins or circuits should have existed.

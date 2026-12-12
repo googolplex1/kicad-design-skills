@@ -1,0 +1,269 @@
+<export version="E">
+  <design>
+    <source>pinmap.kicad_sch</source>
+    <date>2026-12-12</date>
+    <tool>Eeschema 10.0.7</tool>
+    <sheet number="1" name="/" tstamps="/">
+      <title_block>
+        <title />
+        <company />
+        <rev />
+        <date />
+        <source>pinmap.kicad_sch</source>
+        <comment number="1" value="" />
+        <comment number="2" value="" />
+        <comment number="3" value="" />
+        <comment number="4" value="" />
+        <comment number="5" value="" />
+        <comment number="6" value="" />
+        <comment number="7" value="" />
+        <comment number="8" value="" />
+        <comment number="9" value="" />
+      </title_block>
+    </sheet>
+  </design>
+  <components>
+    <comp ref="U1">
+      <value>ATtiny85-20S</value>
+      <footprint>Package_SO:SOIC-8_5.3x5.3mm_P1.27mm</footprint>
+      <datasheet>http://ww1.microchip.com/downloads/en/DeviceDoc/atmel-2586-avr-8-bit-microcontroller-attiny25-attiny45-attiny85_datasheet.pdf</datasheet>
+      <description>20MHz, 8kB Flash, 512B SRAM, 512B EEPROM, debugWIRE, SOIC-8</description>
+      <fields>
+        <field name="Footprint">Package_SO:SOIC-8_5.3x5.3mm_P1.27mm</field>
+        <field name="Datasheet">http://ww1.microchip.com/downloads/en/DeviceDoc/atmel-2586-avr-8-bit-microcontroller-attiny25-attiny45-attiny85_datasheet.pdf</field>
+        <field name="Description">20MHz, 8kB Flash, 512B SRAM, 512B EEPROM, debugWIRE, SOIC-8</field>
+      </fields>
+      <libsource lib="MCU_Microchip_ATtiny" part="ATtiny85-20S" description="20MHz, 8kB Flash, 512B SRAM, 512B EEPROM, debugWIRE, SOIC-8" />
+      <property name="Sheetname" value="pinmap" />
+      <property name="Sheetfile" value="pinmap.kicad_sch" />
+      <property name="ki_keywords" value="AVR 8bit Microcontroller tinyAVR" />
+      <property name="ki_fp_filters" value="*SOIC*5.3x5.3mm*P1.27mm*" />
+      <sheetpath names="/" tstamps="/" />
+      <tstamps>78a4060d-0e83-5586-acf9-0b138d98350d</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="8" />
+            <pin num="4" />
+            <pin num="5" />
+            <pin num="6" />
+            <pin num="7" />
+            <pin num="2" />
+            <pin num="3" />
+            <pin num="1" />
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="U2">
+      <value>LM317_TO-263</value>
+      <footprint>Package_TO_SOT_SMD:TO-263-2</footprint>
+      <datasheet>http://www.ti.com/lit/ds/symlink/lm317.pdf</datasheet>
+      <description>1.5A 35V Adjustable Linear Regulator, TO-263</description>
+      <fields>
+        <field name="Footprint">Package_TO_SOT_SMD:TO-263-2</field>
+        <field name="Datasheet">http://www.ti.com/lit/ds/symlink/lm317.pdf</field>
+        <field name="Description">1.5A 35V Adjustable Linear Regulator, TO-263</field>
+      </fields>
+      <libsource lib="Regulator_Linear" part="LM317_TO-263" description="1.5A 35V Adjustable Linear Regulator, TO-263" />
+      <property name="Sheetname" value="pinmap" />
+      <property name="Sheetfile" value="pinmap.kicad_sch" />
+      <property name="ki_keywords" value="Adjustable Voltage Regulator 1A Positive" />
+      <property name="ki_fp_filters" value="TO?263*" />
+      <sheetpath names="/" tstamps="/" />
+      <tstamps>d9cb61c4-6cd5-5a29-98d5-ef58f530f903</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="3" />
+            <pin num="1" />
+            <pin num="2" />
+          </pins>
+        </unit>
+      </units>
+    </comp>
+    <comp ref="U3">
+      <value>LM358</value>
+      <footprint>Package_SO:SOIC-8_3.9x4.9mm_P1.27mm</footprint>
+      <datasheet>http://www.ti.com/lit/ds/symlink/lm2904-n.pdf</datasheet>
+      <description>Low-Power, Dual Operational Amplifiers, DIP-8/SOIC-8/TO-99-8</description>
+      <fields>
+        <field name="Footprint">Package_SO:SOIC-8_3.9x4.9mm_P1.27mm</field>
+        <field name="Datasheet">http://www.ti.com/lit/ds/symlink/lm2904-n.pdf</field>
+        <field name="Description">Low-Power, Dual Operational Amplifiers, DIP-8/SOIC-8/TO-99-8</field>
+      </fields>
+      <libsource lib="Amplifier_Operational" part="LM358" description="Low-Power, Dual Operational Amplifiers, DIP-8/SOIC-8/TO-99-8" />
+      <property name="Sheetname" value="pinmap" />
+      <property name="Sheetfile" value="pinmap.kicad_sch" />
+      <property name="ki_keywords" value="dual opamp" />
+      <property name="ki_fp_filters" value="SOIC*3.9x4.9mm*P1.27mm* DIP*W7.62mm* TO*99* OnSemi*Micro8* TSSOP*3x3mm*P0.65mm* TSSOP*4.4x3mm*P0.65mm* MSOP*3x3mm*P0.65mm* SSOP*3.9x4.9mm*P0.635mm* LFCSP*2x2mm*P0.5mm* *SIP* SOIC*5.3x6.2mm*P1.27mm*" />
+      <sheetpath names="/" tstamps="/" />
+      <tstamps>33ee83f2-ac12-5747-bc05-78a341a437a4 86ba9b0f-a24f-5de9-bc6a-d1342cfa0f4d 2d31c809-e840-505e-85ce-a8ed6a521edf</tstamps>
+      <units>
+        <unit name="A">
+          <pins>
+            <pin num="3" />
+            <pin num="2" />
+            <pin num="1" />
+          </pins>
+        </unit>
+        <unit name="B">
+          <pins>
+            <pin num="5" />
+            <pin num="6" />
+            <pin num="7" />
+          </pins>
+        </unit>
+        <unit name="C">
+          <pins>
+            <pin num="8" />
+            <pin num="4" />
+          </pins>
+        </unit>
+      </units>
+    </comp>
+  </components>
+  <libparts>
+    <libpart lib="Amplifier_Operational" part="LM358">
+      <description>Low-Power, Dual Operational Amplifiers, DIP-8/SOIC-8/TO-99-8</description>
+      <docs>http://www.ti.com/lit/ds/symlink/lm2904-n.pdf</docs>
+      <footprints>
+        <fp>SOIC*3.9x4.9mm*P1.27mm*</fp>
+        <fp>DIP*W7.62mm*</fp>
+        <fp>TO*99*</fp>
+        <fp>OnSemi*Micro8*</fp>
+        <fp>TSSOP*3x3mm*P0.65mm*</fp>
+        <fp>TSSOP*4.4x3mm*P0.65mm*</fp>
+        <fp>MSOP*3x3mm*P0.65mm*</fp>
+        <fp>SSOP*3.9x4.9mm*P0.635mm*</fp>
+        <fp>LFCSP*2x2mm*P0.5mm*</fp>
+        <fp>*SIP*</fp>
+        <fp>SOIC*5.3x6.2mm*P1.27mm*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">U</field>
+        <field name="Value">LM358</field>
+        <field name="Footprint" />
+        <field name="Datasheet">http://www.ti.com/lit/ds/symlink/lm2904-n.pdf</field>
+        <field name="Description">Low-Power, Dual Operational Amplifiers, DIP-8/SOIC-8/TO-99-8</field>
+      </fields>
+      <pins>
+        <pin num="1" name="" type="output" />
+        <pin num="2" name="-" type="input" />
+        <pin num="3" name="+" type="input" />
+        <pin num="4" name="V-" type="power_in" />
+        <pin num="5" name="+" type="input" />
+        <pin num="6" name="-" type="input" />
+        <pin num="7" name="" type="output" />
+        <pin num="8" name="V+" type="power_in" />
+      </pins>
+    </libpart>
+    <libpart lib="MCU_Microchip_ATtiny" part="ATtiny85-20S">
+      <description>20MHz, 8kB Flash, 512B SRAM, 512B EEPROM, debugWIRE, SOIC-8</description>
+      <docs>http://ww1.microchip.com/downloads/en/DeviceDoc/atmel-2586-avr-8-bit-microcontroller-attiny25-attiny45-attiny85_datasheet.pdf</docs>
+      <footprints>
+        <fp>*SOIC*5.3x5.3mm*P1.27mm*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">U</field>
+        <field name="Value">ATtiny85-20S</field>
+        <field name="Footprint">Package_SO:SOIC-8_5.3x5.3mm_P1.27mm</field>
+        <field name="Datasheet">http://ww1.microchip.com/downloads/en/DeviceDoc/atmel-2586-avr-8-bit-microcontroller-attiny25-attiny45-attiny85_datasheet.pdf</field>
+        <field name="Description">20MHz, 8kB Flash, 512B SRAM, 512B EEPROM, debugWIRE, SOIC-8</field>
+      </fields>
+      <pins>
+        <pin num="1" name="~{RESET}/PB5" type="bidirectional" />
+        <pin num="2" name="XTAL1/PB3" type="bidirectional" />
+        <pin num="3" name="XTAL2/PB4" type="bidirectional" />
+        <pin num="4" name="GND" type="power_in" />
+        <pin num="5" name="AREF/PB0" type="bidirectional" />
+        <pin num="6" name="PB1" type="bidirectional" />
+        <pin num="7" name="PB2" type="bidirectional" />
+        <pin num="8" name="VCC" type="power_in" />
+      </pins>
+    </libpart>
+    <libpart lib="Regulator_Linear" part="LM317_TO-263">
+      <description>1.5A 35V Adjustable Linear Regulator, TO-263</description>
+      <docs>http://www.ti.com/lit/ds/symlink/lm317.pdf</docs>
+      <footprints>
+        <fp>TO?263*</fp>
+      </footprints>
+      <fields>
+        <field name="Reference">U</field>
+        <field name="Value">LM317_TO-263</field>
+        <field name="Footprint">Package_TO_SOT_SMD:TO-263-2</field>
+        <field name="Datasheet">http://www.ti.com/lit/ds/symlink/lm317.pdf</field>
+        <field name="Description">1.5A 35V Adjustable Linear Regulator, TO-263</field>
+      </fields>
+      <pins>
+        <pin num="1" name="ADJ" type="input" />
+        <pin num="2" name="VO" type="power_out" />
+        <pin num="3" name="VI" type="power_in" />
+      </pins>
+    </libpart>
+  </libparts>
+  <libraries>
+    <library logical="Amplifier_Operational">
+      <uri>${KICAD10_SYMBOL_DIR}/Amplifier_Operational.kicad_sym</uri>
+    </library>
+    <library logical="MCU_Microchip_ATtiny">
+      <uri>${KICAD10_SYMBOL_DIR}/MCU_Microchip_ATtiny.kicad_sym</uri>
+    </library>
+    <library logical="Regulator_Linear">
+      <uri>${KICAD10_SYMBOL_DIR}/Regulator_Linear.kicad_sym</uri>
+    </library>
+  </libraries>
+  <nets>
+    <net code="1" name="+5V" class="Default">
+      <node ref="U1" pin="8" pinfunction="VCC_8" pintype="power_in" />
+      <node ref="U2" pin="2" pinfunction="VO_2" pintype="power_out" />
+      <node ref="U3" pin="8" pinfunction="V+_8" pintype="power_in" />
+    </net>
+    <net code="2" name="/A1_1" class="Default">
+      <node ref="U3" pin="1" pintype="output" />
+    </net>
+    <net code="3" name="/A1_2" class="Default">
+      <node ref="U3" pin="2" pinfunction="-_2" pintype="input" />
+    </net>
+    <net code="4" name="/A1_3" class="Default">
+      <node ref="U3" pin="3" pinfunction="+_3" pintype="input" />
+    </net>
+    <net code="5" name="/A2_5" class="Default">
+      <node ref="U3" pin="5" pinfunction="+_5" pintype="input" />
+    </net>
+    <net code="6" name="/A2_6" class="Default">
+      <node ref="U3" pin="6" pinfunction="-_6" pintype="input" />
+    </net>
+    <net code="7" name="/A2_7" class="Default">
+      <node ref="U3" pin="7" pintype="output" />
+    </net>
+    <net code="8" name="/ADJ" class="Default">
+      <node ref="U2" pin="1" pinfunction="ADJ_1" pintype="input" />
+    </net>
+    <net code="9" name="/MISO" class="Default">
+      <node ref="U1" pin="6" pinfunction="PB1_6" pintype="bidirectional" />
+    </net>
+    <net code="10" name="/MOSI" class="Default">
+      <node ref="U1" pin="5" pinfunction="AREF/PB0_5" pintype="bidirectional" />
+    </net>
+    <net code="11" name="/RAW" class="Default">
+      <node ref="U2" pin="3" pinfunction="VI_3" pintype="power_in" />
+    </net>
+    <net code="12" name="/RESET" class="Default">
+      <node ref="U1" pin="1" pinfunction="~{RESET}/PB5_1" pintype="bidirectional" />
+    </net>
+    <net code="13" name="/SCK" class="Default">
+      <node ref="U1" pin="7" pinfunction="PB2_7" pintype="bidirectional" />
+    </net>
+    <net code="14" name="/XTAL1" class="Default">
+      <node ref="U1" pin="2" pinfunction="XTAL1/PB3_2" pintype="bidirectional" />
+    </net>
+    <net code="15" name="GND" class="Default">
+      <node ref="U1" pin="4" pinfunction="GND_4" pintype="power_in" />
+      <node ref="U3" pin="4" pinfunction="V-_4" pintype="power_in" />
+    </net>
+    <net code="16" name="unconnected-(U1-XTAL2/PB4-Pad3)" class="Default">
+      <node ref="U1" pin="3" pinfunction="XTAL2/PB4_3" pintype="bidirectional+no_connect" />
+    </net>
+  </nets>
+</export>
