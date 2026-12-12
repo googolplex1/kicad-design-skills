@@ -37,6 +37,9 @@ an existing project without silently restyling unrelated sheets.
   Do not depend on access to an earlier conversation.
 - Read [tool integration](references/tool-integration.md) before file operations.
   It defines the boundary with the installed KiCad skills and capability checks.
+- Read [schematic writer](references/schematic-writer.md) before drawing a new
+  project with the bundled writer, the route when no structured authoring
+  tool is installed.
 - Read [completion checks](references/completion-checks.md) before building a
   new design and use them on the final saved project.
 
@@ -194,6 +197,9 @@ for the repeatable check.
 
 Use supported structured tools and the existing functional-editing workflow;
 do not invent commands for missing creation/hierarchy/symbol capabilities.
+Without them, draw a new project with the bundled
+[schematic writer](references/schematic-writer.md) from a drawing script, and
+keep that script as the record of the drawing.
 Make functional correctness and readability part of creation. A later cleanup
 pass is optional refinement, not permission to deliver an unreadable first draft.
 Render one representative dense IC and one local functional circuit early,

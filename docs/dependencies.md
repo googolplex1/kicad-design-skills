@@ -15,6 +15,7 @@ commands.
 | `kicad-sch-cleanup-loop` skill | A requested later schematic refinement pass | Same external project; normal creation still includes visual review |
 | `kicad` analysis skill | Applicable design review | Separate integration; record the installed implementation/version before claiming review coverage |
 | Python | The bundled `check_pinmap.py` helper | Standard library only; the helper was exercised with Python 3.13 |
+| Python and `kicad-cli` of KiCad 10 | The schematic writer, `sch_writer.py` and drawing scripts | Python 3.11 or later, standard library only; KiCad 10's schematic format, its stock symbol libraries and its `kicad-cli` for re-saving, ERC, netlists and plots. Exercised with KiCad 10.0.7. Its unit tests that do not draw run on any Python 3.11 or later |
 | KiCad's bundled Python | The PCB linter `pcb_lint.py`, the check command `pcb_check.py`, the layout helper `pcb_layout.py` and layout scripts | Needs the `pcbnew` module of KiCad 10 or later; exercised with KiCad 10.0.7 (Python 3.11.5). The full check, `pcb_layout.py --view` and `--assembly` also run that installation's `kicad-cli`. `--view`, `--copper` and `--silk` use the Pillow that KiCad's Python bundles on Windows (12.3.0 there); `place_designators()` uses Pillow and numpy (2.4.6 there). A system Python that has `pcbnew` may lack them; these features then stop and name the missing package. Their unit tests run on any Python 3.11 or later |
 | Image/PDF viewing capability | Inspection of native renders, and optional supplied examples | The agent environment must be able to inspect the exported views |
 
@@ -30,6 +31,8 @@ internet or website build tool. It supplies conventions, not CAD execution.
 
 The source development work used Windows, KiCad 10.0.7, Python 3.13 and
 `mash/kicad-skills` revision `a74dbcb96d0fcd98aa597061ef89e4f1b1aec7b4`.
+The schematic writer was built and tested on the same host without
+`mash/kicad-skills`.
 That environment also had a workspace creation extension exposing `sch build`
 and `sch render-project`, with PyMuPDF for rendered page images.
 
@@ -86,6 +89,18 @@ behave differently.
 | A `physical_clearance` rule on `F.Courtyard` against `Edge.Cuts` reported a connector at the edge twice: as `Footprint J101` and as `Rectangle of J101 on F.Courtyard`. The condition `A.Reference != 'J101'` (or `'J*'`) exempted both and still reported another part at the edge both ways; `!A.memberOfFootprint('J101')` exempted only the rectangle. | The starter rule says which clause exempts the connector. |
 | DRC reported `courtyards_overlap` for two courtyards that touched along an edge or at one corner, with no overlapping area, and none at a gap of 1 nm. `SHAPE_POLY_SET.Collide(other, 0)` from Python gave the same answers. KiCad built each courtyard polygon 5 µm inside its drawn line, and `BBox()` of that polygon reached 0.05 mm past it on every side. Seen with stock 0603 and WQFN-16 footprints. | The layout helper reports touching courtyards as a problem, using the same test as DRC. Its courtyard boxes are those `BBox()` boxes. |
 | `kicad-cli pcb render` with a transparent background put the board outline's box in the centre of the image, at the same pixels with parts moved past the edge and with every footprint removed. Copper and pads outside the outline were not drawn; only 3D models can reach past it. The image came out a little smaller than asked, 1680 for 1700 pixels. A render of a 50 mm board at about 33 pixels per mm took 1.1 to 1.3 s. A view with two renders at about 82 pixels per mm took 10 s, and at about 49 pixels per mm 4.5 s. | `--view` finds the outline's pixels in a second render of a copy without 3D models, and asks for at most 50 pixels per mm and 4000 pixels. |
+
+These were seen while building the schematic writer on 2026-12-12, with KiCad
+10.0.7 and, where named, the 8.0.4 and 9.0.0 command lines on the same host:
+
+| Observation | Why it matters |
+| --- | --- |
+| `kicad-cli sch upgrade` re-saved only the file it was given. After upgrading a root, its child sheet kept an older version number and the writer's formatting, and ERC, netlist export and PDF from the root still succeeded. KiCad 8.0.4 and 9.0.0 had no `sch upgrade`. | The writer re-saves every sheet; the upgrade procedure in the schematic skill's tool integration names each sheet. A clean root export does not show that children were upgraded. |
+| A re-save kept the identifiers already in a file. For a placed symbol it wrote a pin entry for every pin of the symbol, other units included, and gave missing ones new random identifiers in a varying order. | The writer writes every pin with a derived identifier, so re-saved files are identical between runs. |
+| KiCad stored a symbol field's angle relative to the symbol: on a symbol turned by 90 degrees, a field at 0 degrees read vertically and one at 90 degrees horizontally. Rotations in the file turned symbols counter-clockwise, and `(mirror x)` and `(mirror y)` applied after the rotation. | The writer computes pin ends that way, checked against KiCad's netlist for all twelve combinations, and writes turned fields at 90 degrees. |
+| A power symbol's value named its net: `power:VCC` with the value `+VA` gave the net `+VA`. | Rails without a stock symbol use a generic one with their own value. |
+| The XML netlist listed each library symbol's pins under `libparts`, each part's pins per unit under `comp/units`, and each placed pin's net under `nets`. `comp/units` listed every unit of the symbol, placed or not; the pins of a unit never placed appeared in no net. A pin with nothing attached sat alone in a net named `unconnected-(...)`, and a no-connect mark added `+no_connect` to its pin type. A net without pins, such as labels joined only by wires, was left out. | The pin-map check reads all three, and finds an unplaced unit from the nets, not from `comp/units`. |
+| A schematic file whose list keywords were quoted, such as `("version" 20260306)`, failed to load with only "Failed to load schematic". | The writer's S-expression output writes every keyword bare. |
 
 ## Platform boundaries
 

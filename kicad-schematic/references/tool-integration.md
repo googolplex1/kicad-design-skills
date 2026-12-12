@@ -1,7 +1,9 @@
 # Tool integration
 
-This skill owns schematic architecture and drawing decisions. It does not supply
-a KiCad file generator or replace the installed editing/validation tools.
+This skill owns schematic architecture and drawing decisions. For new projects
+it bundles the [schematic writer](schematic-writer.md), which draws a project
+from a Python script and has KiCad save, check and plot it. It does not replace
+the installed tools for editing existing designs.
 
 ## Existing skill boundaries
 
@@ -23,12 +25,54 @@ separate KiCad analysis skill. This repository includes none of them.
 
 Do not modify these installed skills as a side effect of using this one. If a
 dependency is unavailable, report the specific missing capability and use an
-available supported route within the user's scope. Do not promise a complete
-schematic solely because a style guide exists.
+available supported route within the user's scope. Without `kicad-tool`, draw
+a new project with the schematic writer and validate it with KiCad's own
+commands below. Do not promise a complete schematic solely because a style
+guide exists.
+
+## KiCad's own commands
+
+These need no external skill. They were checked in KiCad 8.0.4, 9.0.0 and
+10.0.7; run them from the project's root sheet unless noted.
+
+| Task | Command | KiCad |
+| --- | --- | --- |
+| ERC report | `kicad-cli sch erc --severity-all --format json -o erc.json root.kicad_sch` | 8, 9, 10 |
+| Netlist with library pins, placed units and net nodes | `kicad-cli sch export netlist --format kicadxml -o net.xml root.kicad_sch` | 8, 9, 10 |
+| Every sheet as one PDF | `kicad-cli sch export pdf -o out.pdf root.kicad_sch` | 8, 9, 10 |
+| Re-save one sheet file in the installed format | `kicad-cli sch upgrade --force sheet.kicad_sch` | 10 only |
+| Summary of ERC and unconnected pins | `python scripts/sch_writer.py check root.kicad_sch` | 10 |
+| Connections and fields of two versions compared | `python scripts/sch_writer.py compare old.kicad_sch new.kicad_sch` | 10 |
+
+Creating and validating stay separate steps. The writer or `kicad-tool`
+creates; ERC, the exported netlist compared with independent expectations,
+and the rendered sheets validate. A file that KiCad loads and saves is not
+thereby a correct circuit.
+
+### Upgrading a project to a newer KiCad
+
+`kicad-cli sch upgrade` rewrites only the file it is given: in KiCad 10.0.7,
+upgrading the root left every child sheet in its old format, while ERC,
+netlist and plot from the root still succeeded. So a clean root export does
+not show that the children were upgraded. To upgrade:
+
+1. Export the netlist of the unchanged project, or keep a copy of it.
+2. Run `kicad-cli sch upgrade` on every sheet file the root reaches, not
+   only the root. KiCad keeps the identifiers already in a file, so unrelated
+   items keep their IDs.
+3. Repeat ERC, netlist export and the plot from the root.
+4. Compare with the copy using `sch_writer.py compare`: connections as sets of
+   pins, and each part's symbol, value, footprint, fields and DNP mark. An
+   upgrade should change none of them.
+
+KiCad 8 and 9 have no `sch upgrade`; there, save each sheet from the
+schematic editor.
 
 ## Check capabilities before committing to execution
 
 Locate `kicad-tool` and `kicad-cli`, then confirm versions and actual command help.
+More than one KiCad can be installed; name the one the project targets with
+`KICAD_CLI` rather than relying on the first found.
 Use the dependency's supported bootstrap if needed. On Windows, use
 `Get-Command` and check installed KiCad directories rather than assuming a macOS
 CLI path. Use `KICAD_CLI` for an explicit CLI path if the wrapper requires it.
