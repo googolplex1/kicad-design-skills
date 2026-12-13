@@ -14,8 +14,8 @@ import sys
 
 from . import drawing, plot
 from .candidates import table, untracked_folder
-from .geometry import turned_direction
-from .layout import Layout, PartInfo, natural
+from .geometry import Point, segments_cross, turned_direction
+from .layout import Connection, Layout, PartInfo, natural
 from .tables import columns as _table
 from .view import view
 
@@ -106,6 +106,65 @@ def pads(layout: Layout, keys: Sequence[str]) -> str:
     return "\n\n".join(blocks)
 
 
+SIDED_PADS = 6  # a part with this many pads or more leaves its pins on the side they sit on, as an IC does
+SIDE_MM = 1.5  # how near its courtyard edge a pad sits to leave on that side
+
+
+def _side(part: PartInfo | None, pad: Point) -> Point | None:
+    """Return the outward direction of the courtyard edge a pad leaves by, or None for a part without sides."""
+    if part is None or part.pads < SIDED_PADS:
+        return None
+    box = part.box
+    edges = {(-1.0, 0.0): pad[0] - box[0], (1.0, 0.0): box[2] - pad[0],
+             (0.0, -1.0): pad[1] - box[1], (0.0, 1.0): box[3] - pad[1]}
+    normal, gap = min(edges.items(), key=lambda edge: edge[1])
+    return normal if gap <= SIDE_MM else None
+
+
+def reversed_bundles(connections: Sequence[Connection], parts: dict[str, PartInfo] | None = None) -> list[str]:
+    """Return a line for each pair of parts whose connections must mostly cross one another: the order is reversed.
+
+    Lines that leave a package westwards and arrive at a connector to the
+    east wrap round the package and arrive in reverse order, so every pair
+    of them must cross once, which costs a layer change for most lines.
+    With ``parts``, a part with many pads leaves each pin on the side of its
+    courtyard the pad sits at; a bundle that leaves away from the other part
+    wraps, which reverses its order once. Lines leaving different sides of
+    a part are separate bundles. Three lines or more in a bundle, more than
+    half of whose pairs must cross, count.
+    """
+    known = parts or {}
+    groups: dict[tuple[str, str, Point | None, Point | None], list[Connection]] = {}
+    for c in connections:
+        refs = (c.first.partition(".")[0], c.second.partition(".")[0])
+        if refs[0] == refs[1]:
+            continue
+        line = c if refs[0] < refs[1] else Connection(c.net, c.second, c.first, c.end, c.start)
+        a, b = sorted(refs)
+        key = (a, b, _side(known.get(a), line.start), _side(known.get(b), line.end))
+        groups.setdefault(key, []).append(line)
+    found = []
+    for (a, b, side_a, side_b), lines in sorted(groups.items(), key=lambda item: (item[0][0], item[0][1])):
+        if len(lines) < 3:
+            continue
+        flips = 0
+        for side, own_end in ((side_a, True), (side_b, False)):
+            if side is None:
+                continue
+            away = sum(1 for c in lines
+                       if side[0] * ((c.end if own_end else c.start)[0] - (c.start if own_end else c.end)[0])
+                       + side[1] * ((c.end if own_end else c.start)[1] - (c.start if own_end else c.end)[1]) < 0)
+            flips += away * 2 > len(lines)
+        pairs = [(p, q) for i, p in enumerate(lines) for q in lines[i + 1:]]
+        crossing = sum(1 for p, q in pairs if not {p.start, p.end} & {q.start, q.end}
+                       and segments_cross((p.start, p.end), (q.start, q.end)) != bool(flips % 2))
+        if crossing * 2 > len(pairs):
+            found.append(f"{a} to {b}: {crossing} of {len(pairs)} pairs of their {len(lines)} lines cross, so the "
+                         f"order is reversed; turn or mirror one part, move it to the other side, or swap "
+                         f"interchangeable pins while the schematic is open")
+    return found
+
+
 def unrouted(layout: Layout, block: str | None) -> str:
     """Return the unrouted connections, each with what lies between its pads.
 
@@ -121,6 +180,10 @@ def unrouted(layout: Layout, block: str | None) -> str:
         connections = [c for c in connections if {c.first.partition(".")[0], c.second.partition(".")[0]} & keys]
     lines = [f"Unrouted connections: {len(connections)}" + (f" with a pad in block {block}" if block else "")]
     lines += [f"{c.first} to {c.second} ({c.net}), {c.length:.1f} mm: {layout.explain(c)}" for c in connections]
+    bundles = reversed_bundles(connections, {part.key: part for part in layout.parts()})
+    if bundles:
+        lines.append(f"Bundles in reverse order: {len(bundles)}")
+        lines += [f"  {line}" for line in bundles]
     return "\n".join(lines)
 
 

@@ -158,6 +158,30 @@ class LayoutTests(unittest.TestCase):
         self.assertAlmostEqual(self.gap("C2", "U1", 0), 0.2, places=3)
         self.assertNotIn("PL001", {f.rule for f in registry.lint(self.saved(), Config(), "placement").findings})
 
+    def test_box_model_gives_parts_without_a_model_a_body_the_linter_finds(self) -> None:
+        name = str(self.layout._find("R1").GetFPID().GetLibItemName())
+        changed = self.layout.box_model(name, (1.6, 0.8), 0.45)
+        self.assertIn("R1", changed)
+        body = (self.folder / "smoke.3dshapes" / f"{name}.wrl").read_text(encoding="utf-8")
+        self.assertTrue(body.startswith("#VRML V2.0 utf8") and "IndexedFaceSet" in body)
+        self.assertIn("0.3150 0.1575 0.1772", body)  # 0.8 mm, 0.4 mm and 0.45 mm in 0.1 inch units
+        mf003 = {f.subjects[0] for f in registry.lint(self.saved(), Config(), "routing").findings if f.rule == "MF003"}
+        self.assertFalse(set(changed) & mf003)
+        self.assertEqual(Layout(self.board).box_model(name, (1.6, 0.8), 0.45), [])  # now found: left alone
+        with self.assertRaisesRegex(ValueError, "no part on the board has the footprint"):
+            self.layout.box_model("Nothing_0000", (1, 1), 1)
+
+    def test_bare_track_opens_the_mask_and_keeps_it_through_corner_cuts(self) -> None:
+        import pcbnew
+
+        pad = self.layout.pads("R3")[0]
+        self.layout.track(pad.name, (pad.x, pad.y - 3), (pad.x + 3, pad.y - 3), bare=True)
+        self.saved()
+        tracks = [t for t in pcbnew.LoadBoard(str(self.board)).GetTracks()
+                  if t.GetClass() == "PCB_TRACK" and t.GetNetname() == pad.net and t.HasSolderMask()]
+        self.assertGreaterEqual(len(tracks), 3)  # two legs and the 45-degree cut, all bare
+        self.assertTrue(all(t.IsOnLayer(pcbnew.F_Mask) for t in tracks))
+
     def test_beside_names_a_target_this_script_never_placed(self) -> None:
         self.layout.beside("C2", "U1.4")
         stale = "C2 was placed beside U1.4, but this script had not placed U1; its saved position was used"
@@ -1078,6 +1102,38 @@ class UntrackedFolderTests(unittest.TestCase):
             self.assertEqual(untracked, ["??", "board.kicad_pcb"])
             candidates.untracked_folder(made)  # a second call keeps the folder and its file
             self.assertEqual(sorted(p.name for p in made.iterdir()), [".gitignore", "ic.png"])
+
+
+class BundleOrderTests(unittest.TestCase):
+    def test_a_bundle_whose_order_is_reversed_is_named(self) -> None:
+        from pcblayout.layout import Connection
+
+        # Pins 1-3 of U2 face left at x = 0; J3's pins 1-3 lie to the right of U2, top to bottom.
+        same = [Connection(f"N{i}", f"U2.{i}", f"J3.{i}", (0.0, float(i)), (20.0, float(i))) for i in (1, 2, 3)]
+        reverse = [Connection(f"N{i}", f"U2.{i}", f"J3.{i}", (0.0, float(i)), (20.0, float(4 - i))) for i in (1, 2, 3)]
+        self.assertEqual(cli.reversed_bundles(same), [])
+        found = cli.reversed_bundles(reverse)
+        self.assertEqual(len(found), 1)
+        self.assertTrue(found[0].startswith("J3 to U2: 3 of 3 pairs of their 3 lines cross"))
+        self.assertEqual(cli.reversed_bundles(reverse[:2]), [])  # two lines are no bundle
+
+    def test_pins_that_leave_away_from_the_connector_wrap_and_reverse(self) -> None:
+        from pcblayout.layout import Connection, PartInfo
+
+        ic = PartInfo("U2", "U2", "MCU", "QFN", 2.0, 2.0, 0.0, "front", (0.0, 0.0, 4.0, 4.0), 24, False)
+        connector = PartInfo("J3", "J3", "", "Header", 20.0, 2.0, 0.0, "front", (19.0, 0.0, 21.0, 4.0), 3, False)
+        parts = {"U2": ic, "J3": connector}
+
+        def bundle(pad_x: float, order: tuple[int, ...]) -> list[Connection]:
+            return [Connection(f"N{i}", f"U2.{i}", f"J3.{j}", (pad_x, float(i)), (20.0, float(j)))
+                    for i, j in zip((1, 2, 3), order)]
+
+        # Pins on U2's left side, away from J3: straight lines in the same order must cross once they wrap.
+        self.assertEqual(len(cli.reversed_bundles(bundle(0.3, (1, 2, 3)), parts)), 1)
+        self.assertEqual(cli.reversed_bundles(bundle(0.3, (3, 2, 1)), parts), [])
+        # Pins on U2's right side, facing J3: the straight lines tell.
+        self.assertEqual(cli.reversed_bundles(bundle(3.7, (1, 2, 3)), parts), [])
+        self.assertEqual(len(cli.reversed_bundles(bundle(3.7, (3, 2, 1)), parts)), 1)
 
 
 class DesignatorCandidateTests(unittest.TestCase):

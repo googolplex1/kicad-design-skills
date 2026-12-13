@@ -178,6 +178,33 @@ Follow the datasheet's layout example first; it was drawn for that part.
   helps only when grounded with vias along its length; an unstitched one can
   make coupling worse.
 
+## High-impedance and low-leakage nodes
+
+Electrometer inputs, integrators and reference nodes whose leakage budget is
+in pA need guarding. The [ADA4530-1 data sheet](https://www.analog.com/media/en/technical-documentation/data-sheets/ada4530-1.pdf)
+(Layout guidelines) describes the structures:
+
+- **Guard ring:** copper at the node's potential, driven from a low-impedance
+  source such as the amplifier's guard buffer, that completely surrounds the
+  high-impedance node from the sensor connection to the pin, passives on the
+  node included. The solder mask is removed from the node and the ring, so
+  that the ring meets every surface leakage path; no silkscreen there. A
+  0.38 mm gap between node and ring is enough; a wider one exposes more
+  insulation, which collects charge.
+- **Guard plane:** a copper area at guard potential directly below the node,
+  joined to the ring by vias.
+- **Via fence:** vias round the whole ring to the guard plane, which guard the
+  leakage paths through the laminate.
+
+Assign the nodes to a `Quiet` net class and enable the starter file's
+"Quiet node spacing" rule, which keeps foreign copper 0.5 mm away while the
+guard nets may come closer. Package pitch decides the spacing between pins,
+so the rule exempts pad pairs and escapes inside an IC courtyard: guarding
+starts where the escape leaves the courtyard. Draw a ring as tracks with
+`track(..., bare=True)`, which opens the mask over the track itself. A mask
+opening drawn as a separate shape on `F.Mask` has no net, and DRC reports
+solder mask bridges across it.
+
 ## Mains and high voltage
 
 When a board carries mains or other hazardous voltages, take clearance and

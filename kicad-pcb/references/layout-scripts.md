@@ -74,7 +74,13 @@ meant to sit under a shield can, to compare with the can's inner area.
 its straight ratsnest line crosses: the courtyards of other parts, and on
 each copper layer the tracks, vias and zones of other nets and track
 keepouts. A layer marked `clear` is free for a direct route. Add
-`--block NAME` to list only the connections that reach one block.
+`--block NAME` to list only the connections that reach one block. It also
+names bundles in reverse order: three lines or more between two parts, from
+one side of each, whose pairs must mostly cross. Pins that leave a package
+on the side away from the other part wrap around it, and their order
+reverses. Every pair then crosses once, which costs a layer change for most
+lines. Turn or mirror a part, move it, or swap interchangeable pins while the
+schematic is still open.
 
 `--view TARGET` writes a square picture of a block, a part, a pad such as
 `U1.7`, or a point such as `20,15`, cut from KiCad's 3D render of the saved
@@ -129,7 +135,10 @@ the right and y grows downwards. Directions are `left`, `right`, `up` and
 named by its reference; a pad by part and pad number, as in `U1.7`. When
 several pads of a part share a number, as a connector's shield pads do, each
 name adds `#1`, `#2` and so on in the footprint's order, as in `J2.1#2`. The
-command, `pads()`, `nets()` and `unrouted()` print these names.
+command, `pads()`, `nets()` and `unrouted()` print these names. Pads with one
+number are not joined inside the footprint: a SOT-223's pin 2 and its tab,
+`U4.2#1` and `U4.2#2`, need copper between them, or DRC lists them as
+unconnected.
 
 | Call | What it does |
 | --- | --- |
@@ -144,7 +153,10 @@ command, `pads()`, `nets()` and `unrouted()` print these names.
 | `frame(x, y, rotation=0)` | Returns a frame: the calls of a block, measured from a fixed point, without a group. |
 | `compare(board, build, stage="placement", config=None, move_locked=False, **option)` | A function of the package, not a layout call: builds one [candidate](#comparing-candidates) per value of the one option and prints their table. |
 | `new_board(board, copper_layers=2, thickness=1.6)` | A function of the package: creates an empty board with that many copper layers and that thickness in mm. See [A new board](#a-new-board). |
-| `track(*points, width=None, layer="F.Cu", bend="auto", corners="cut")` | Draws a run through pad names and (x, y) positions. The net comes from the pads; pads of two nets in one run are refused, and so is a pad with no copper on the layer. Every piece runs at 0, 45 or 90 degrees: `bend="auto"` splits a step between two points into straight halves around a 45-degree piece, with a short remainder at the pad or via end; `"straight"` or `"diagonal"` says which piece comes first; `"direct"` draws any angle. With `corners="cut"`, `save()` cuts the run's right angles to 45 degrees, except at corners where other copper joins; see [Corners](#corners). |
+| `update_from_schematic(schematic=None)` | Brings the schematic's parts and nets onto the board, and later schematic changes; returns what changed. See [A new board](#a-new-board). |
+| `add_board_part(lib_id, reference)` | Adds a board-only part, such as a mounting hole, once; place it like any other. |
+| `box_model(footprint, size, height, standoff=0, offset=(0, 0))` | Gives every part with that footprint a box-shaped 3D body where KiCad finds no model, written beside the board; returns their references. Take the sizes from the package drawing. |
+| `track(*points, width=None, layer="F.Cu", bend="auto", corners="cut", bare=False)` | Draws a run through pad names and (x, y) positions. The net comes from the pads; pads of two nets in one run are refused, and so is a pad with no copper on the layer. Every piece runs at 0, 45 or 90 degrees: `bend="auto"` splits a step between two points into straight halves around a 45-degree piece, with a short remainder at the pad or via end; `"straight"` or `"diagonal"` says which piece comes first; `"direct"` draws any angle. With `corners="cut"`, `save()` cuts the run's right angles to 45 degrees, except at corners where other copper joins; see [Corners](#corners). `bare=True` opens the solder mask over the run, as for a [guard ring](electrical-layout.md#high-impedance-and-low-leakage-nodes). |
 | `via(position_or_pad, net=None, size=None, drill=None, tenting=None, filled=None, capped=None)` | Adds a through via. A position needs `net`. `tenting` is `both`, `front`, `back` or `none`; `filled=True, capped=True` mark a via in a pad. |
 | `near("U1.7", direction, distance)` | Returns the position that far from a pad, for a track end or a via. |
 | `zone(net, layer, points, priority=0, clearance=None, name=None, pads=None, min_width=None, thermal_gap=None, spoke_width=None, remove_islands=None)` | Adds a copper zone. Settings not given come from `zone_defaults()`, then from the board's default zone settings. `pads` is `solid`, `thermal` or `none`. |
@@ -290,6 +302,10 @@ Lessons from routing a dense 4-layer board with pours:
   not at the neck. Look for the neck near the pads the zone joins.
 - A second pour of the same net over a fill makes the starved-thermal counts
   hard to read. Draw one pour per net and layer where they overlap.
+- On a pour layer, a long track of another net that reaches two edges of the
+  pour cuts it in two, and a piece without its own connection drops out of
+  the fill. Keep long tracks off pour layers, or stitch the pour across the
+  track with vias on both sides and a bridge on another layer.
 
 On one board, fills came as close to unplated holes as the board's hole
 clearance floor in Board Setup > Constraints, 0.19 mm, although a custom
@@ -304,6 +320,49 @@ layout.clear_keepouts(["* pour keepout"])
 for hole in layout.pads("H1"):
     layout.keepout("H1 pour keepout", circle(hole.at, hole.drill / 2 + 1.4), zones=True)  # screw head and washer
 ```
+
+## Outlines and mechanics
+
+`outline(points, *cutouts)` takes the board as one polygon and each cutout
+as another; tracks, pours and courtyards respect both. A slot round three
+sides of a tongue, a "diving board" that keeps board stress off a
+reference, a strain gauge or a sensor, is one cutout:
+
+```python
+def slot_around(left, top, right, bottom, root, width):
+    """Return a U-shaped slot round a tongue that stays joined to the board between root[0] and root[1]."""
+    a, b, c, d, s = left, right, top, bottom, width
+    return [(root[0], d), (a, d), (a, c), (b, c), (b, d), (root[1], d), (root[1], d + s),
+            (b + s, d + s), (b + s, c - s), (a - s, c - s), (a - s, d + s), (root[0], d + s)]
+
+layout.outline([(0, 0), (80, 0), (80, 65), (0, 65)], slot_around(25, 15, 55, 40, (35, 45), 1.0))
+```
+
+When several boards share mechanics, such as one set of posts and a cover,
+or two versions of a board that fit the same place, keep the shared numbers
+in one module that every board's script imports: outline sizes, hole
+centres, the room each post, spacer and washer needs, connector positions
+and cable exits, and the cover's walls and height. Then each board draws them
+the same way:
+
+```python
+# mechanics.py, imported by each board's place.py
+INSET, SEAT = 5.0, 4.0   # hole centre from each edge; radius kept clear for post, spacer and washer
+
+def frame(layout, width, height, *cutouts):
+    """Draw a board's outline and seat its four posts; the cover's walls drop outside the edge."""
+    layout.outline([(0, 0), (width, 0), (width, height), (0, height)], *cutouts)
+    layout.clear_keepouts(["H* seat"])
+    corners = [(INSET, INSET), (width - INSET, INSET), (width - INSET, height - INSET), (INSET, height - INSET)]
+    for number, at in enumerate(corners, start=1):
+        layout.add_board_part("MountingHole:MountingHole_3.2mm_M3", f"H{number}")
+        layout.place(f"H{number}", *at)
+        layout.keepout(f"H{number} seat", circle(at, SEAT), zones=True, tracks=True, vias=True)
+```
+
+A shield-can footprint checks only the can. Check the cover, the posts and
+the cables of every version that can be fitted in the 3D view, with model
+heights from the drawings.
 
 ## Markings
 
@@ -510,14 +569,20 @@ assign it in the schematic. Do not draw the part's pads on the board.
    `.wrl`: a library model of the same package, or a simple body of the
    datasheet's size and height. KiCad 10's VRML reader did not place `Box`
    and `Cylinder` primitives as VRML defines them: boxes came out centred on
-   the board surface and cylinders not at all. Write a simple VRML body as
-   explicit face sets (`IndexedFaceSet`) and look at it in a `--view`. MF003
-   reports parts without a model.
+   the board surface and cylinders not at all. `box_model()` writes a simple
+   body as explicit face sets (`IndexedFaceSet`); look at it in a `--view`.
+   MF003 reports parts without a model. Library footprints can name a model
+   that KiCad does not ship: KiCad 10.0.7 named STEP files that do not exist
+   for `QFN-60-1EP_7x7mm_P0.4mm_EP3.4x3.4mm` and
+   `RJ45_Wuerth_7499010121A_Horizontal`. Give those a body with `box_model()`
+   too.
 
 ## What it does not do
 
 - It does not choose a placement or a route. Every position is yours, stated
-  relative to pads, parts and anchors where possible.
+  relative to pads, parts and anchors where possible. It has no autorouter:
+  on a dense board, most of the routing time goes into clearance arithmetic,
+  so route the critical nets first and keep the rest in short, simple runs.
 - It creates parts and nets only from the schematic, through
   `update_from_schematic`, and board-only parts through `add_board_part`.
   Circuit changes belong in the schematic.

@@ -17,6 +17,12 @@ skill. A schematic-only request does not require implementing a PCB.
   does not imply interchangeable or remote placement on the board.
 - Fixed mechanics and connector positions, required programming/debug access,
   and the intended completion stage: development board, layout or release.
+- Which pins are interchangeable, such as a multiplexer's inputs, spare GPIOs
+  or the contacts of an internal connector, and what a swap would change in
+  firmware. Their order decides how the routing crosses: lines that leave a
+  package away from their connector arrive in reverse order. Leave such an
+  assignment open until the connector order is known, or check its order
+  against both ends before fixing it, and expect a swap during layout.
 - Where the project keeps them, the short names of things a user reads or
   operates on the board: connectors, jumper positions and their default, test
   points. One recorded form lets board markings and documents use the same

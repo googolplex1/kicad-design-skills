@@ -37,7 +37,7 @@ was checked with KiCad 10.0.7 on a 4-layer board.
 - The file starts with `(version 1)`. KiCad evaluates the last matching rule
   first, so keep general rules above specific ones.
 - A layer clause such as `(layer "F.Courtyard")` is cheaper than an equivalent
-  condition.
+  condition. `(layer outer)` matches both outer copper layers.
 - Several constraints may share one rule.
 - Some constraints and functions exist only in KiCad 10, such as
   `bridged_mask`, `via_dangling`, `solder_mask_expansion`, `isBlindVia` and

@@ -73,6 +73,24 @@ result without the review below.
 
 The device datasheet's layout example overrides this table where they differ.
 Read [electrical layout](electrical-layout.md) for the reasons and numbers.
+A layout example's footprints are part of the layout: before copying its
+placement, compare its land patterns with the library's. A layout agent
+found that with KiCad's stock 0402 land, the RP2350's switch node would pass
+0.1 mm from the pads of its input and output capacitors in the recommended
+placement; Raspberry Pi's minimal board uses a narrower, wider-spaced 0402
+land for those two parts.
+
+At a fine-pitch side, 0.4 to 0.5 mm, placing capacitors pin by pin collides
+wherever two supply pins sit side by side: one layout agent's first pass had
+27 overlaps. Place a column of capacitors along the side instead, at their
+own pitch of about 1.6 mm for 0603, facing the pin row, and fan the supply
+pins out to them. A bulk capacitor goes behind the one at its pin, away from
+the package: `beside("C5", "C4", away_from="U1")`.
+
+Vias under a package body for its supply pins can box in the ground pins
+between them, so that the pour under the body cannot reach those pins. It
+shows only after the fill, as unconnected items. Put the supply pins' vias
+at their capacitors, or give each boxed-in ground pin its own via.
 
 ## Arrangement defaults
 
@@ -106,6 +124,7 @@ screenshot alone does not pass it.
 | --- | --- | --- |
 | Pin ownership | Distance from each pin-owned part to its pin, and whether another part sits closer | The owner is the nearest part to its pin, with nothing placed between them |
 | Ratsnest crossings | Crossings within each block and between blocks | Near zero within a block; each remaining crossing has a stated reason |
+| Bundle order | Bundles that `pcb_layout.py --unrouted` names as reversed: pins that leave a package away from their connector wrap round it and arrive in reverse order | None, or a stated layer plan for their crossings; fix it by turning or mirroring a part, or by swapping interchangeable pins while the schematic is open |
 | Ratsnest length | Total length, and per block; compare before and after each change, or between [candidates](layout-scripts.md#comparing-candidates) | No part whose only connections are long lines |
 | Signal flow | Positions of the parts of each chain along its flow axis | They progress in one direction, without doubling back |
 | Rotation and alignment | Rotations per part type within a group; near-miss alignments | One rotation per type, or a reason; no row offset of a few tenths of a millimetre |

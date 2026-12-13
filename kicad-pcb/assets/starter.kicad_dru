@@ -12,19 +12,29 @@
 (rule "Through vias only"
   (constraint disallow micro_via blind_via buried_via))
 
-# project: width from the current and temperature-rise calculation.
-# Escapes from IC pins are exempt: a 0.25 mm pin, not its escape, limits the
-# current. A segment that starts inside the courtyard is exempt along its whole
-# length, so end the narrow escape at the courtyard edge and go on at full
-# width in a new segment. Name the fine-pitch ICs instead of U* when other ICs
-# have wide power pins.
+# project: width from the current and temperature-rise calculation. It is a
+# minimum for supply distribution. Escapes from IC pins are exempt: a 0.25 mm
+# pin, not its escape, limits the current. A segment that starts inside the
+# courtyard is exempt along its whole length, so end the narrow escape at the
+# courtyard edge and go on at full width in a new segment. Name the
+# fine-pitch ICs instead of U* when other ICs have wide power pins.
+# A series part fed from a supply, such as a zener's feed resistor, carries
+# only the current it limits; exempt it by reference, as
+# && !A.intersectsCourtyard('R12'). Not R* as a whole: a current-sense
+# resistor carries the full current. A small passive needs similar widths on
+# both pads (the linter's MF001, ratio 2:1): with 0.4 mm on the supply pad,
+# its other pad needs at least 0.2 mm.
 (rule "Power track width"
   (condition "A.hasNetclass('Power') && !A.intersectsCourtyard('U*')")
   (constraint track_width (min 0.4mm)))
 
-# The narrowest copper between a power pad and its zone.
-(rule "Power pad-to-zone neck"
-  (condition "A.hasNetclass('Power')")
+# The narrowest copper of a power pour on an outer layer, where parts take
+# their current from it. Tracks are left to the width rule above, and inner
+# planes to their own design: their necks between rows of via antipads do
+# not carry a pad's current.
+(rule "Power pour neck"
+  (layer outer)
+  (condition "A.Type == 'Zone' && A.hasNetclass('Power')")
   (constraint connection_width (min 0.3mm)))
 
 # Zones join pads through thermal reliefs by default, so both pads of a small
@@ -69,6 +79,18 @@
   (layer "B.Courtyard")
   (condition "B.Layer == 'Edge.Cuts' && A.Reference != 'J*' && !A.memberOfFootprint('J*')")
   (constraint physical_clearance (min 0.5mm)))
+
+# Enable only for nodes whose leakage budget is in pA, such as electrometer
+# inputs, integrators and references; assign them the Quiet net class. Foreign
+# tracks, vias and pours keep 0.5 mm away; the guard nets may come closer,
+# 0.38 mm being enough to a guard ring (ADA4530-1 data sheet). Package pitch,
+# not routing, sets three cases, which are exempt: pad to pad, the other pads
+# of the ICs that carry the node, and pin escapes while both items still lie
+# within an IC courtyard, so guarding starts where the escape leaves it.
+# project: the guard nets' names.
+# (rule "Quiet node spacing"
+#   (condition "A.hasNetclass('Quiet') && !B.hasNetclass('Quiet') && !(A.Type == 'Pad' && B.Type == 'Pad') && !(B.Type == 'Pad' && B.memberOfFootprint('U*')) && !(A.intersectsCourtyard('U*') && B.intersectsCourtyard('U*')) && B.NetName != '/GUARD'")
+#   (constraint clearance (min 0.5mm)))
 
 # project: values from the applicable safety standard, with the source recorded.
 (rule "HV clearance"

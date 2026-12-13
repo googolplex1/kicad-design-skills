@@ -231,8 +231,18 @@ the pattern across the board.
   names what each ratsnest line crosses on every layer), and give each
   crossing a layer. Pour power on an inner layer only where no signal has to
   cross it, and route nothing across a fast line's reference layer under that
-  line. Record the plan in `route.py`'s docstring, then draw. Crossings found
-  after drawing cost a rework of the layer.
+  line. On a board with several rails, decide which net owns each layer
+  first, for example ground on one inner layer, the positive rail on the
+  other and the negative rail as a pour on the back, with islands for local
+  supplies. A long track that reaches two edges of a pour splits it. Record
+  the plan in `route.py`'s docstring, then draw. Crossings found after
+  drawing cost a rework of the layer.
+- When a bundle at the minimum pitch turns by 45 degrees with all its
+  corners at the same position, the diagonal pieces come closer by a factor
+  of 0.71: 0.2 mm tracks with 0.2 mm gaps leave about 0.08 mm. Let the track
+  on the inside of each bend turn earlier by 0.41 times the pitch than its
+  neighbour, so that the corners lie on a 22.5-degree line and the pitch
+  holds, or step the bundle with staggered vias or narrower tracks.
 - Keep width consistent where practical within a continuous routed run between
   meaningful endpoints, such as pads and vias. A run is not each individual
   KiCad line primitive, nor every branch of an entire net. Avoid arbitrary

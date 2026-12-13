@@ -756,7 +756,7 @@ class Layout:
         return self._copper[name]
 
     def track(self, *points: str | Point, width: float | None = None, layer: str = "F.Cu",
-              net: str | None = None, bend: str | None = "auto", corners: str = "cut") -> None:
+              net: str | None = None, bend: str | None = "auto", corners: str = "cut", bare: bool = False) -> None:
         """Draw a run of straight tracks through the points, on one layer.
 
         A point is a pad name such as ``U1.7`` or an (x, y) position. The net
@@ -774,11 +774,15 @@ class Layout:
         With ``corners="cut"``, ``save()`` cuts the run's right-angle corners
         to 45 degrees, except where other copper joins the run at a corner;
         ``"keep"`` keeps them.
+
+        ``bare=True`` opens the solder mask over the run, as for a guard ring
+        that must touch surface leakage paths. The opening belongs to the
+        track, so DRC sees no unconnected mask shape.
         """
-        self._draw_track(list(points), width, layer, net, bend, None, corners)
+        self._draw_track(list(points), width, layer, net, bend, None, corners, bare)
 
     def _draw_track(self, points: Sequence[str | Point], width: float | None, layer: str, net: str | None,
-                    bend: str | None, frame: Frame | None, corners: str = "cut") -> None:
+                    bend: str | None, frame: Frame | None, corners: str = "cut", bare: bool = False) -> None:
         """Draw a run of tracks; with a frame, 45-degree pieces follow the frame's axes."""
         bend = "direct" if bend is None else bend
         if bend not in ("auto", "straight", "diagonal", "direct"):
@@ -823,6 +827,7 @@ class Layout:
             track.SetWidth(size)
             track.SetLayer(layer_id)
             track.SetNet(item)
+            track.SetHasSolderMask(bare)  # True opens the mask over the track
             self._board.Add(track)
             drawn.append(track)
         if corners == "cut" and len(places) > 2:
@@ -943,6 +948,7 @@ class Layout:
             if any(on_path(p, run.points) and not on_path(p, cut) for p in others if not any(same(p, e) for e in ends)):
                 kept += 1
                 continue
+            bare = bool(run.tracks[0].HasSolderMask())
             for track in run.tracks:
                 self._board.Delete(track)
             for start, end in pairwise(cut):
@@ -952,6 +958,7 @@ class Layout:
                 track.SetWidth(self._kicad.FromMM(run.width))
                 track.SetLayer(run.layer)
                 track.SetNet(run.net)
+                track.SetHasSolderMask(bare)
                 self._board.Add(track)
         return kept
 
@@ -1185,6 +1192,18 @@ class Layout:
             raise FileNotFoundError(f"no schematic at {sheet}")
         major = str(self._kicad.Version()).split(".", 1)[0]
         return update(self, export(sheet), libraries(self.path, major))
+
+    def box_model(self, footprint: str, size: tuple[float, float], height: float, standoff: float = 0.0,
+                  offset: Point = (0.0, 0.0)) -> list[str]:
+        """Give the parts with a footprint a box-shaped 3D body where KiCad finds no model; return their references.
+
+        ``size`` is the body's (x, y) in mm in footprint coordinates,
+        ``height`` its height above ``standoff``, centred at ``offset``. Take
+        them from the package drawing. See ``models.box_model``.
+        """
+        from .models import box_model
+
+        return box_model(self, footprint, size, height, standoff, offset)
 
     def add_board_part(self, lib_id: str, reference: str) -> None:
         """Add a part that belongs to the board alone, such as a mounting hole, fiducial or logo.

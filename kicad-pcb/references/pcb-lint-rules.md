@@ -191,7 +191,8 @@ inspection step. Statements without a measurable form stay with inspection.
 | Clocks and fast edges stay away from board edges | [Electrical layout](electrical-layout.md) | RT007 |
 | Power tracks are sized from a calculation | [Electrical layout](electrical-layout.md) | DRC "Power track width" sets the floor; the calculation is manual |
 | At least two vias at every power layer change | [Electrical layout](electrical-layout.md) | PW001 |
-| Power pours are as wide as their current needs at the narrowest point | [Electrical layout](electrical-layout.md) | DRC "Power pad-to-zone neck"; inspection |
+| Power pours are as wide as their current needs at the narrowest point | [Electrical layout](electrical-layout.md) | DRC "Power pour neck" on outer layers; inner planes by inspection |
+| Quiet, high-impedance nodes keep foreign copper away and are guarded | [Electrical layout](electrical-layout.md#high-impedance-and-low-leakage-nodes) | DRC "Quiet node spacing", when enabled; the guard ring by inspection |
 | USB pairs keep their calculated geometry | [Electrical layout](electrical-layout.md) | DRC "USB pair geometry" |
 | Vias are plain through vias of the default size | [Manufacturability](manufacturability.md) | DRC "Through vias only" |
 | Vias stay out of and clear of small SMD pads | [Manufacturability](manufacturability.md) | DRC "Via clear of small SMD pads" |

@@ -43,6 +43,12 @@ other drawings, such as a shield's keep-out, off Edge.Cuts.
   and a thermal relief where one pad joins a pour. Keep vias out of and clear
   of the pads
   ([Eurocircuits](https://www.eurocircuits.com/pcb-assembly-guidelines-tombstoning/)).
+  With a power width floor, a part between a supply and a signal has a narrow
+  window: against the linter's 2:1 ratio (MF001) and a 0.3 mm floor, its
+  signal pad needs a track of more than 0.15 mm, and with 0.2 mm there the
+  supply track must stay below 0.4 mm. Widen the signal side, or exempt a
+  series part that carries little current from the floor by reference, as
+  the starter rule file explains.
 - **Via in pad** wicks solder unless the via is filled and capped. Avoid it, or
   order filled and capped vias and state that in the fabrication notes.
 - **Exposed pads:** split the paste opening into windows and keep thermal vias
