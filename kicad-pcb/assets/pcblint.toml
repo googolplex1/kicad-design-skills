@@ -29,6 +29,7 @@ small_passives = "0201|0402|0603"
 stranded_prefixes = ["R", "C", "L", "FB", "D"]
 
 decoupling_max_mm = 2.0     # PL001: pad gap from a decoupling capacitor to its pin
+partner_gap_mm = 1.0        # PL001: courtyard gap at which a capacitor stands behind another on its rail
 crystal_max_mm = 4.0        # PL001: pad gap from a crystal to its oscillator pin
 unowned_mm = 10.0           # PL001, PL006: capacitors farther from every IC pin are not judged
 near_miss_mm = 0.3          # PL002: largest offset still reported as a near miss

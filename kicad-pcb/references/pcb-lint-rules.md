@@ -15,7 +15,7 @@ recording a reason are in [PCB linter and check command](pcb-lint.md).
 | PL004 | electrical | A passive or diode far from every part it connects to | Move it to the end of the connection it serves, such as a series resistor to its driver |
 | PL005 | electrical | A part on a connector net that sits nearer the connector pin than the protection part | Make the protection part the first part on the net |
 | PL006 | electrical | A decoupling capacitor on the other side of the board from its IC | Move it to the IC's side, or record why it cannot go there |
-| RT001 | readability | A width change inside a run, other than a short neck-down into a pad, via or branch | Use one width for the run, or record the reason for the transition |
+| RT001 | readability | A width change inside a run, other than a short neck-down into a pad, via or branch, a wider entry of at most 1 mm into a pad or via, or an escape that widens within 0.5 mm of the courtyard edge of the IC it leaves | Use one width for the run, or record the reason for the transition |
 | RT002 | readability | A two-pad connection routed much longer than the direct distance | Reroute, or move the parts |
 | RT003 | readability | S-shaped jogs and hairpins at least half a track width long, and acute corners | Straighten the piece |
 | RT004 | electrical | A fast track that runs along a gap in its reference copper, crosses a gap the return current must detour around, or changes reference net | Reroute over unbroken reference copper |
@@ -70,8 +70,12 @@ hides their ratsnest once zones are filled.
   copper zone, or, for named nets, by carrying two or more capacitors to
   ground. Filter capacitors on signal nets and on nets with KiCad's automatic
   names, such as `Net-(U1A-+)`, are not checked.
-- Capacitors in a row on one pin, pad within reach of pad, are judged by the
-  first of the row, because only one can sit at the pin.
+- Capacitors on one rail in a row from the pin are judged by the first of the
+  row, because only one can sit at the pin. A capacitor joins the row when it
+  serves the same pin with its pad within reach of a member's pad, or when
+  its courtyard box lies within `partner_gap_mm` of a member's, as a 1 µF
+  standing behind the 100 nF at the pin does. A supply pin that is left
+  without a capacitor of its own is still reported from the pin's side.
 - PL001 also checks from the pin's side: every supply pin of an IC needs a
   capacitor to ground on its net within `decoupling_max_mm`. A supply pin is
   a pin of type power input; an input pin tied to a supply, such as an
@@ -87,11 +91,17 @@ hides their ratsnest once zones are filled.
   see [Accepting a finding](pcb-lint.md#accepting-a-finding).
 - A capacitor farther than `unowned_mm` from every IC pin is not judged from
   the capacitor's side.
-- A crystal is checked against the nearest IC pin on any of its nets. A part
-  with a reference starting with Y that has a supply pin is an oscillator and
-  is skipped.
+- A decoupling capacitor is checked against the nearest owner pin on its
+  net, of any type: a regulator's output capacitor sits at its feedback
+  input.
+- A crystal is checked against the nearest owner pin on any of its nets. A
+  part with a reference starting with Y that has a supply pin is an
+  oscillator; it is not checked as a crystal, and it owns its own
+  decoupling capacitor.
 - Owners are the parts matching `owner_refs`, by default references starting
-  with U.
+  with U, and clock oscillators: parts whose reference starts with Y and that
+  have a power input pin. Connectors, card sockets and addressable LEDs with
+  power pins are not owners.
 - Gaps are measured between pad outlines, not centres.
 - Parts in between block only on the same side, or with through-hole pads.
   An enclosure, such as a shield frame whose outline contains other parts,

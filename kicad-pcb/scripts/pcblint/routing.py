@@ -69,8 +69,8 @@ def _other_end(t: Track, at: Point) -> Point:
     return _key(t.x2, t.y2) if _key(t.x1, t.y1) == at else _key(t.x1, t.y1)
 
 
-def _walk(board: Board, joints: dict[JointKey, _Joint], key: JointKey, index: int) -> tuple[float, str]:
-    """Follow a run from a joint along one width; return its length and why it ends."""
+def _walk(board: Board, joints: dict[JointKey, _Joint], key: JointKey, index: int) -> tuple[float, str, Point]:
+    """Follow a run from a joint along one width; return its length, why it ends and where."""
     net, layer, at = key
     width = board.tracks[index].width
     length = 0.0
@@ -80,18 +80,45 @@ def _walk(board: Board, joints: dict[JointKey, _Joint], key: JointKey, index: in
         at = _other_end(track, at)
         joint = joints[(net, layer, at)]
         if joint.reason:
-            return length, joint.reason
+            return length, joint.reason, at
         index = next(i for i in joint.tracks if i != index)
         if abs(board.tracks[index].width - width) > 1e-4:
-            return length, "width change"
-    return length, "loop"
+            return length, "width change", at
+    return length, "loop", at
+
+
+COURTYARD_STEP_MM = 0.5  # how near a courtyard's edge a width change counts as on it
+WIDE_ENTRY_MM = 1.0  # longest wider section into a pad or via that counts as an entry, not part of the run
+
+
+def _at_courtyard_edge(board: Board, net: str, layer: str, step: Point, end: Point) -> bool:
+    """Return whether a width change sits on the courtyard edge of the part whose pad the narrow side reaches.
+
+    That is an escape from a fine-pitch package: narrow between its pins,
+    full width from its courtyard on, as the starter rule for power widths
+    asks. The courtyard box is KiCad's, a little outside the drawn line.
+    """
+    for fp in board.footprints:
+        if not any(p.net == net and layer in p.layers and point_in_rect(end[0], end[1], p.bbox) for p in fp.pads):
+            continue
+        x0, y0, x1, y1 = fp.bbox
+        x, y = step
+        outside = math.hypot(max(x0 - x, 0.0, x - x1), max(y0 - y, 0.0, y - y1))
+        inside = min(x - x0, x1 - x, y - y0, y1 - y)
+        if outside <= COURTYARD_STEP_MM if outside > 0 else inside <= COURTYARD_STEP_MM:
+            return True
+    return False
 
 
 def check_routing_geometry(board: Board, config: Config) -> list[Finding]:
     """RT001, RT003 and RT006: width changes, jogs, sharp and right-angle corners.
 
     A narrower section that runs at most ``escape_mm`` into a pad, via or
-    branch is an escape or a tap and passes. Right angles on supply and ground
+    branch is an escape or a tap and passes, and so does one of any length
+    that widens within 0.5 mm of the courtyard edge of the part whose pad it
+    reaches: the escape from a fine-pitch package. A wider section of at
+    most 1 mm into a pad or via, shorter than the narrow side, passes too,
+    such as an entry widened to match a small part's other pad. Right angles on supply and ground
     nets pass, as they carry no fast edges. Short pieces that turn a corner in two 45° steps are
     chamfers and pass; short pieces between parallel tracks are jogs. A jog narrower than half
     the track cannot be seen and passes, and so do its right angles and collinear pieces: in
@@ -108,8 +135,12 @@ def check_routing_geometry(board: Board, config: Config) -> list[Finding]:
         a, b = board.tracks[ia], board.tracks[ib]
         subjects = (net, layer)
         if abs(a.width - b.width) > 1e-4:
-            run, end = _walk(board, joints, key, ia if a.width < b.width else ib)
-            if not (end in ("pad", "via", "branch") and run <= config.escape_mm):
+            narrow, wide = (ia, ib) if a.width < b.width else (ib, ia)
+            run, end, where = _walk(board, joints, key, narrow)
+            stub, stub_end, _ = _walk(board, joints, key, wide)
+            escape = end in ("pad", "via", "branch") and run <= config.escape_mm
+            widened = stub_end in ("pad", "via") and stub <= min(WIDE_ENTRY_MM, run)  # an entry widened to match pads
+            if not (escape or widened or (end == "pad" and _at_courtyard_edge(board, net, layer, (x, y), where))):
                 findings.append(Finding(
                     "RT001", "warning", subjects,
                     f"{net} on {layer} changes width {a.width:.3f} → {b.width:.3f} mm; "

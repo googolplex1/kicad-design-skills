@@ -64,12 +64,34 @@ def enclosures(board: Board) -> set[str]:
     return found
 
 
+def is_owner(fp: Footprint, config: Config) -> bool:
+    """Return whether a part owns decoupling capacitors and crystals.
+
+    That is an IC by its reference, or a clock oscillator: a part whose
+    reference starts with Y and that has a power input pin, or without pin
+    types a pad on a net named like a supply. Connectors and other parts
+    with power pins stay out: on published boards they were USB sockets,
+    card sockets and addressable LEDs, decoupled elsewhere or not at all.
+    """
+    if re.search(config.owner_refs, fp.ref):
+        return True
+    if prefix(fp.ref) != "Y":
+        return False
+    return any("power_in" in pad.pin_type.split("+") if pad.pin_type
+               else bool(pad.net) and bool(re.search(config.supply_nets, pad.net.rsplit("/", 1)[-1], re.IGNORECASE))
+               for pad in fp.pads)
+
+
 def owner_pads(board: Board, config: Config, net: str, exclude: str) -> list[tuple[Footprint, Pad]]:
-    """Return pads of owner parts (ICs) on ``net``, excluding footprint ``exclude``."""
+    """Return pads of owner parts on ``net``, excluding footprint ``exclude``.
+
+    Every pin on the net counts, not only power inputs: a regulator's output
+    capacitor sits at its feedback input, which is no supply pin.
+    """
     return [
         (fp, pad)
         for fp in board.footprints
-        if fp.ref != exclude and re.search(config.owner_refs, fp.ref)
+        if fp.ref != exclude and is_owner(fp, config)
         for pad in fp.pads
         if pad.net == net
     ]
@@ -131,18 +153,25 @@ def _blockers(board: Board, config: Config, seg: tuple[float, float, float, floa
 
 
 def _rows(owned: list[Ownership], config: Config) -> list[list[Ownership]]:
-    """Group decoupling capacitors that serve one pin and sit in a row, pad within reach of pad.
+    """Group decoupling capacitors on one rail that stand in a row from the capacitor nearest its pin.
 
-    Only the first capacitor of a row can sit at the pin; the row is judged by
-    it. Crystals and capacitors serving different pins stay separate.
+    A capacitor joins a row when it serves the same pin with its pad
+    within reach of a row member's pad, or when its body stands within
+    ``partner_gap_mm`` of a row member's, as a bulk capacitor behind the one
+    at the pin does. Only the first capacitor of a row can sit at the pin;
+    the row is judged by it. Crystals stay separate. A supply pin left
+    without a capacitor of its own is still found from the pin's side.
     """
     rows: list[list[Ownership]] = []
     for o in sorted(owned, key=lambda o: o.gap):
         row = next((
             r for r in rows
-            if o.role == "decouples" and r[0].role == "decouples"
-            and (r[0].owner.ref, r[0].pin.number, r[0].pad.net) == (o.owner.ref, o.pin.number, o.pad.net)
-            and any(rect_gap(o.pad.bbox, m.pad.bbox) <= config.decoupling_max_mm for m in r)
+            if o.role == "decouples" and r[0].role == "decouples" and r[0].pad.net == o.pad.net
+            and any(
+                ((m.owner.ref, m.pin.number) == (o.owner.ref, o.pin.number)
+                 and rect_gap(o.pad.bbox, m.pad.bbox) <= config.decoupling_max_mm)
+                or rect_gap(o.part.bbox, m.part.bbox) <= config.partner_gap_mm
+                for m in r)
         ), None)
         if row is None:
             rows.append([o])
@@ -178,7 +207,7 @@ def _uncovered_pins(board: Board, config: Config, named: set[tuple[str, str]]) -
             caps.setdefault(cap_pad.net, []).append((fp, cap_pad))
     findings = []
     for owner in board.footprints:
-        if not re.search(config.owner_refs, owner.ref):
+        if not is_owner(owner, config):
             continue
         uncovered: dict[str, list[tuple[Pad, float, Footprint]]] = {}
         for pin in owner.pads:

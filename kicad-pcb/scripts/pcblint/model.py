@@ -188,6 +188,7 @@ class Config:
     small_passives: str = r"0201|0402|0603"
     stranded_prefixes: tuple[str, ...] = ("R", "C", "L", "FB", "D")
     decoupling_max_mm: float = 2.0
+    partner_gap_mm: float = 1.0
     crystal_max_mm: float = 4.0
     unowned_mm: float = 10.0
     near_miss_mm: float = 0.3

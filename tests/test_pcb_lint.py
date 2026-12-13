@@ -84,6 +84,34 @@ class PlacementTests(unittest.TestCase):
         findings = placement.check_pin_ownership(Board((self.ic, *far_row)), self.config)
         self.assertEqual([f.subjects for f in findings], [("C1", "C2", "C3", "U1")])
 
+    def test_bulk_capacitor_behind_the_one_at_the_pin_joins_its_row(self) -> None:
+        at_pin = part("C1", -0.5, 1.5, ("+3V3", "GND"))
+        # A wider capacitor 1.0 mm behind it; its supply pad is 2.1 mm from C1's and 3.2 mm from the pin.
+        bulk = part("C2", -0.5, 3.5, ("GND", "+3V3"), pitch=3.0, footprint="C_1206")
+        self.assertEqual(placement.check_pin_ownership(Board((self.ic, at_pin, bulk)), self.config), [])
+        apart = part("C2", -0.5, 3.6, ("GND", "+3V3"), pitch=3.0, footprint="C_1206")  # 1.1 mm behind
+        findings = placement.check_pin_ownership(Board((self.ic, at_pin, apart)), self.config)
+        self.assertEqual([f.subjects for f in findings], [("C2", "U1")])
+
+    def test_bulk_capacitor_nearer_another_ics_enable_pin_still_joins_its_row(self) -> None:
+        enable = Footprint("U2", "SOT-23-5", -0.5, 6.0, 0, "F", "/", (-1.5, 5.5, 0.5, 6.5),
+                           (replace(pad("1", "+3V3", -0.5, 5.0), pin_type="input"),))
+        at_pin = part("C1", -0.5, 1.5, ("+3V3", "GND"))
+        bulk = part("C2", -0.5, 3.0, ("GND", "+3V3"), pitch=3.0, footprint="C_1206")  # nearest pad: U2's enable
+        self.assertEqual(placement.check_pin_ownership(Board((self.ic, enable, at_pin, bulk)), self.config), [])
+
+    def test_oscillator_with_a_power_pin_owns_its_capacitor(self) -> None:
+        oscillator = Footprint("Y1", "Oscillator_2016", 20, 0, 0, "F", "/", (19, -1, 21, 1),
+                               (replace(pad("1", "+3V3", 19.5, 0), pin_type="power_in"),
+                                replace(pad("2", "GND", 20.5, 0), pin_type="power_in")))
+        cap = part("C9", 20, 1.6, ("+3V3", "GND"))
+        typed_ic = replace(self.ic, pads=tuple(replace(p, pin_type="power_in") for p in self.ic.pads))
+        board = Board((typed_ic, part("C1", -0.5, 1.5, ("+3V3", "GND")), oscillator, cap))
+        self.assertEqual(placement.check_pin_ownership(board, self.config), [])
+        alone = placement.check_pin_ownership(Board((typed_ic, part("C1", -0.5, 1.5, ("+3V3", "GND")), oscillator,
+                                                     part("C9", 20, 12, ("+3V3", "GND")))), self.config)
+        self.assertIn("Y1 pin 1 (+3V3) has no decoupling capacitor", alone[0].message)
+
     def test_filter_capacitor_on_a_signal_net_is_not_decoupling(self) -> None:
         cap = part("C1", 0.5, 8.0, ("SIG", "GND"))
         self.assertEqual(placement.check_pin_ownership(Board((self.ic, cap)), self.config), [])
@@ -227,6 +255,19 @@ class RoutingTests(unittest.TestCase):
                             track("N", 4.5, 0, 9.5, 0, 0.3))
         self.assertNotIn("RT001", rules(routing.check_routing_geometry(escape, self.config)))
         self.assertIn("RT001", rules(routing.check_routing_geometry(insert, self.config)))
+
+    def test_long_escape_that_widens_on_the_courtyard_edge_passes(self) -> None:
+        qfp = Footprint("U1", "LQFP-48", 0, 0, 0, "F", "/", (-4.0, -4.0, 4.0, 4.0), (pad("1", "N", -3.5, 0, 0.3),))
+        load = part("C1", 12, 0, ("N", "GND"))
+        def board(step: float) -> Board:
+            return Board((qfp, load), (track("N", -3.5, 0, step, 0, 0.15), track("N", step, 0, 11.5, 0, 0.3)))
+
+        self.assertNotIn("RT001", rules(routing.check_routing_geometry(board(3.95), self.config)))  # on the line
+        self.assertNotIn("RT001", rules(routing.check_routing_geometry(board(4.4), self.config)))
+        self.assertIn("RT001", rules(routing.check_routing_geometry(board(2.0), self.config)))  # inside the package
+        self.assertIn("RT001", rules(routing.check_routing_geometry(board(5.0), self.config)))  # 1 mm past it
+        stub = Board((qfp, load), (track("N", -3.5, 0, 10.5, 0, 0.15), track("N", 10.5, 0, 11.5, 0, 0.3)))
+        self.assertNotIn("RT001", rules(routing.check_routing_geometry(stub, self.config)))  # a 1 mm wider entry
 
     def test_chamfered_corner_is_not_a_jog(self) -> None:
         board = self.board(track("N", 0.5, 0, 5, 0), track("N", 5, 0, 5.1, 0.1), track("N", 5.1, 0.1, 5.1, 6),
