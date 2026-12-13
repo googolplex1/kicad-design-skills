@@ -36,6 +36,7 @@ from .geometry import (Point, Rect, TURNS, chamfered, deduplicated, octilinear, 
                        segments_cross, step, with_corners)
 
 SIDES = ("front", "back")
+EDGE_NAMES = {"top": "up", "bottom": "down"}  # at_edge() names edges either way
 MIN_KICAD = 10
 SHOWN_PROBLEMS = 20  # save() prints this many problems and counts the rest
 SHOWN_UNROUTED = 10  # save() lists the unrouted connections when there are no more than this many
@@ -262,6 +263,8 @@ class Layout:
         self._zone_defaults: dict[str, Any] = {}
         self._wide_zones: list[str] = []  # zones this script drew with KiCad's 0.5 mm default clearance
         self._runs: list[_Run] = []  # runs whose right-angle corners save() cuts
+        self._positioned: set[str] = set()  # parts this script placed, moved or turned
+        self._stale: list[str] = []  # beside() calls whose target part this script had not positioned
         if isinstance(move_locked, bool):
             self._move_locked, self._unlocked = move_locked, frozenset[str]()
         else:
@@ -351,12 +354,12 @@ class Layout:
         return net
 
     def _netclass(self, net: Any) -> Any:
-        """Return the first net class of a net that the board defines, or the default class."""
-        classes = self._board.GetAllNetClasses()
-        for name in str(net.GetNetClassName()).split(","):
-            if name.strip() in classes:
-                return classes[name.strip()]
-        return classes["Default"]
+        """Return the net class KiCad applies to a net: assigned or matched by a pattern, else Default.
+
+        ``GetAllNetClasses()`` keys the project's own classes by ``wxString``
+        in KiCad 10.0.7, so a lookup by a Python string finds only Default.
+        """
+        return self._board.GetDesignSettings().m_NetSettings.GetEffectiveNetClass(str(net.GetNetname()))
 
     @property
     def copper_layers(self) -> list[str]:
@@ -566,6 +569,7 @@ class Layout:
         if fp.IsLocked() and not self._move_locked and str(fp.m_Uuid.AsString()) not in self._unlocked:
             raise ValueError(f"{fp.GetReference()} is locked, which marks a fixed position; leave it, or name it in "
                              f"Layout(board, move_locked=[{self._key_of(fp)!r}])")
+        self._positioned.add(self._key_of(fp))
         if side is not None:
             if side not in SIDES:
                 raise ValueError(f"unknown side {side!r}; use front or back")
@@ -589,7 +593,8 @@ class Layout:
         """Place a part at a board edge, such as a connector.
 
         ``edge`` is the board edge in that direction: ``left``, ``right``,
-        ``up`` or ``down``. The part's courtyard ends at the edge, sticks out
+        ``up`` or ``down``, or ``top`` and ``bottom`` for the edges up and
+        down. The part's courtyard ends at the edge, sticks out
         by ``overhang``, or stays inside by a negative ``overhang``. Its
         centre along the edge goes to ``along``: an x for the ``up`` and
         ``down`` edges, a y for ``left`` and ``right``.
@@ -600,6 +605,7 @@ class Layout:
         suit, so a script states no angle. Without ``facing`` the rotation
         stays. The board edge is the box around the outline.
         """
+        edge = EDGE_NAMES.get(edge, edge)
         edge_step = step(edge)
         board = self.board_box()
         if board is None:
@@ -660,7 +666,7 @@ class Layout:
         return reach, spot, box
 
     def beside(self, key: str, target: str, direction: str | None = None, gap: float = 0.2,
-               rotation: float | None = None) -> None:
+               rotation: float | None = None, away_from: str | None = None) -> None:
         """Place a part next to a pad or next to another part, on the same board side.
 
         With a pad as ``target``, such as ``U1.7``, the part goes outside the
@@ -672,11 +678,20 @@ class Layout:
 
         With a part as ``target``, such as ``C4``, the part goes ``gap`` away
         from that part's courtyard in ``direction``, centred on it, and keeps
-        its rotation unless one is given.
+        its rotation unless one is given. ``away_from`` names a part, such
+        as the IC that ``C4`` serves, and sets the direction from that
+        part's centre past the target: ``beside("C5", "C4", away_from="U1")``
+        stacks a bulk capacitor behind the one at the pin.
+
+        A target part that this script has not placed yet keeps its saved
+        position, which may be an old one; ``save`` names such calls.
         """
         fp = self._find(key)
         anchor_key, dot, _ = target.partition(".")
         anchor = self._find(anchor_key)
+        if self._key_of(anchor) not in self._positioned:
+            self._stale.append(f"{key} was placed beside {target}, but this script had not placed "
+                               f"{self._key_of(anchor)}; its saved position was used")
         pad = self._pad(target)[1] if dot else None
         box = self._box(anchor)
         if pad is not None:
@@ -687,9 +702,17 @@ class Layout:
         else:
             aim = ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)
             net = ""
+        if away_from is not None:
+            if direction is not None:
+                raise ValueError("give either a direction or away_from, not both")
+            origin = self._box(self._find(away_from))
+            dx, dy = aim[0] - (origin[0] + origin[2]) / 2, aim[1] - (origin[1] + origin[3]) / 2
+            if abs(dx) < 1e-6 and abs(dy) < 1e-6:
+                raise ValueError(f"{target} sits at the centre of {away_from}; give a direction instead")
+            direction = ("right" if dx > 0 else "left") if abs(dx) >= abs(dy) else ("down" if dy > 0 else "up")
         if direction is None:
             if pad is None:
-                raise ValueError(f"give a direction to place {key} beside the part {target}")
+                raise ValueError(f"give a direction or away_from to place {key} beside the part {target}")
             edges = {"left": aim[0] - box[0], "right": box[2] - aim[0], "up": aim[1] - box[1], "down": box[3] - aim[1]}
             direction = min(edges, key=lambda name: edges[name])
         way = step(direction)
@@ -1325,8 +1348,9 @@ class Layout:
     def problems(self) -> list[str]:
         """Return placement mistakes that KiCad's geometry shows at once, as lines of text.
 
-        These are the ``overlaps()``, with their size, and the parts
-        ``outside()`` the board outline. The check command remains the
+        These are the ``overlaps()``, with their size, the parts
+        ``outside()`` the board outline, and ``beside`` calls whose target
+        this script had not placed. The check command remains the
         authority; this list only spares a script's author from working out
         collisions by hand.
         """
@@ -1336,7 +1360,7 @@ class Layout:
         outside = self.outside()
         if outside:
             found.append(f"parts with pads outside the board outline ({len(outside)}): {', '.join(outside)}")
-        return found
+        return found + list(dict.fromkeys(self._stale))
 
     def save(self, path: str | Path | None = None, refill: bool = True) -> list[str]:
         """Save the board, print a summary, the problems and the blocks, and return the problems.

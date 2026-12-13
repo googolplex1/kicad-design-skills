@@ -87,10 +87,10 @@ class Frame:
         self._layout.place(key, bx, by, rotation=self._rotation(rotation), side=side)
 
     def beside(self, key: str, target: str, direction: str | None = None, gap: float = 0.2,
-               rotation: float | None = None) -> None:
+               rotation: float | None = None, away_from: str | None = None) -> None:
         """Place a part next to a pad or part as ``Layout.beside`` does, with the frame's directions."""
         self._layout.beside(key, target, None if direction is None else self._direction(direction), gap,
-                            self._rotation(rotation))
+                            self._rotation(rotation), away_from)
 
     def row(self, keys: Sequence[str], x: float, y: float, direction: str = "right", pitch: float | None = None,
             gap: float = 0.2, rotation: float = 0.0, side: str | None = None) -> None:
@@ -174,10 +174,10 @@ class Block(Frame):
         self.add(key)
 
     def beside(self, key: str, target: str, direction: str | None = None, gap: float = 0.2,
-               rotation: float | None = None) -> None:
+               rotation: float | None = None, away_from: str | None = None) -> None:
         """Place a part next to a pad or part, with the anchor's directions, and add it to the block."""
         self._member(key)
-        super().beside(key, target, direction, gap, rotation)
+        super().beside(key, target, direction, gap, rotation, away_from)
         self.add(key)
 
     def row(self, keys: Sequence[str], x: float, y: float, direction: str = "right", pitch: float | None = None,

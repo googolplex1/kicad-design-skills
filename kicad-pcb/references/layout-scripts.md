@@ -134,9 +134,10 @@ command, `pads()`, `nets()` and `unrouted()` print these names.
 | Call | What it does |
 | --- | --- |
 | `place(part, x, y, rotation=None, side=None)` | Moves the part's origin. `side` is `front` or `back`. What is not given stays. |
-| `at_edge(part, edge, along, facing=None, overhang=0.0)` | Puts the part's courtyard at the board edge in that direction, centred at `along` on the edge. `facing` names the part's own side, as it lies at rotation 0, that must point out of the board; the helper turns the part. `overhang` lets it stick out, or keeps it inside when negative. |
+| `at_edge(part, edge, along, facing=None, overhang=0.0)` | Puts the part's courtyard at the board edge in that direction (`left`, `right`, `up` or `top`, `down` or `bottom`), centred at `along` on the edge. `facing` names the part's own side, as it lies at rotation 0, that must point out of the board; the helper turns the part. `overhang` lets it stick out, or keeps it inside when negative. |
 | `beside(part, "U1.7", direction=None, gap=0.2)` | Puts the part outside U1's courtyard at that pad, on the nearest edge unless a direction is given. Its pad on the same net lines up with the target pad and faces it. A part with no pad on that net is refused. |
 | `beside(part, "C4", direction, gap=0.2)` | Puts the part next to another part, centred on it. Use it to stack parts that cannot all sit at their pins. |
+| `beside(part, "C4", away_from="U1")` | Stacks the part behind C4, on the side away from U1's centre: a bulk capacitor behind the one at U1's pin, growing away from the package rather than along its pin row. |
 | `row(parts, x, y, direction="right", pitch=None, gap=0.2)` | Lines parts up from (x, y) with one shared coordinate and an even pitch. Without `pitch`, equal parts end up `gap` apart. |
 | `shift(parts, dx, dy)` | Moves a group and keeps its arrangement. |
 | `block(name, anchor, x=None, y=None, rotation=None)` | Returns a [block](#blocks). With `x` and `y` it places the anchor first. |
@@ -158,9 +159,11 @@ command, `pads()`, `nets()` and `unrouted()` print these names.
 | `part(ref)`, `pad("U1.7")`, `pads(ref)`, `nets()`, `own_frame(ref)`, `blocks()` | Return current positions, sizes, nets and blocks, and a part's shape at rotation 0, for your own calculations in the script. |
 | `courtyard_area(ref)`, `board_area()` | Return the area of a part's courtyard and the area inside the outline, in square millimetres. A part without a courtyard counts with its box; a footprint without pads, such as a logo, counts as 0. `board_area()` is `None` without an outline. |
 | `unrouted()`, `explain(connection)` | Return the unrouted connections and what lies along one of them, as `--unrouted` prints them. |
-| `problems()`, `save(path=None)` | `save` refills zones, writes the board and prints one summary line, the problems, each block's parts and unrouted connections inside it, the parts in no block, and the unrouted connections when there are 10 or fewer. A problem is a pair of parts whose courtyards overlap, with the size of the overlap, or only touch, which DRC reports as an overlap too; or a part off the board. With `path` it writes a copy and leaves the board as it was. |
+| `problems()`, `save(path=None)` | `save` refills zones, writes the board and prints one summary line, the problems, each block's parts and unrouted connections inside it, the parts in no block, and the unrouted connections when there are 10 or fewer. A problem is a pair of parts whose courtyards overlap, with the size of the overlap, or only touch, which DRC reports as an overlap too; a part off the board; or a `beside` call whose target part the script never placed, so that the target's saved position, possibly an old one, decided where the part went. With `path` it writes a copy and leaves the board as it was. |
 
-Without `width`, `size` or `drill`, the net class's values apply. A mistake,
+Without `width`, `size` or `drill`, the values of the net's class apply, as
+KiCad resolves it: assigned to the net or matched by a pattern in the project's
+net classes. A mistake,
 such as an unknown part or a pad on the wrong net, raises `ValueError` with
 the reason. Fix the line and run the script again.
 
@@ -235,7 +238,9 @@ buck.direction("right")             # returns "up"
 
 To put a part on a given side of the board, look up the block direction
 that faces it, or ask: `pcb_layout.py board.kicad_pcb U2` prints where a
-turned part's own sides face. Then check the result with `--view`.
+turned part's own sides face. Then check the result with `--view`. For one
+part in board directions, place it with the layout's own call and take it
+into the block: `layout.beside("C9", "U2.3", "down")`, then `buck.add("C9")`.
 
 ## Corners
 

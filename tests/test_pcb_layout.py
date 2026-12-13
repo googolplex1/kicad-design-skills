@@ -4,6 +4,7 @@ import contextlib
 import importlib.util
 import io
 from itertools import pairwise
+import json
 import math
 import os
 from pathlib import Path
@@ -156,6 +157,51 @@ class LayoutTests(unittest.TestCase):
         self.assertGreater(own.x, target.x)
         self.assertAlmostEqual(self.gap("C2", "U1", 0), 0.2, places=3)
         self.assertNotIn("PL001", {f.rule for f in registry.lint(self.saved(), Config(), "placement").findings})
+
+    def test_beside_names_a_target_this_script_never_placed(self) -> None:
+        self.layout.beside("C2", "U1.4")
+        stale = "C2 was placed beside U1.4, but this script had not placed U1; its saved position was used"
+        self.assertIn(stale, self.layout.problems())
+        fresh = Layout(self.board)
+        fresh.place("U1", 20, 15)
+        fresh.beside("C2", "U1.4")
+        fresh.beside("C1", "C2", "down")  # C2 was placed by the call before
+        self.assertFalse([p for p in fresh.problems() if "this script had not placed" in p])
+
+    def test_beside_away_from_stacks_a_part_behind_another(self) -> None:
+        self.layout.place("U1", 20, 15)
+        self.layout.beside("C1", "U1.4")
+        self.layout.beside("C2", "C1", away_from="U1")
+        u1, c1, c2 = (self.layout.part(key).x for key in ("U1", "C1", "C2"))
+        self.assertLess(u1, c1)
+        self.assertLess(c1, c2)  # further out on the same side, not along the pin row
+        self.assertAlmostEqual(self.layout.part("C2").y, self.layout.part("C1").y, places=3)
+        with self.assertRaisesRegex(ValueError, "either a direction or away_from"):
+            self.layout.beside("C2", "C1", "down", away_from="U1")
+
+    def test_tracks_and_vias_take_a_net_class_assigned_by_pattern(self) -> None:
+        folder = self.folder / "classes"
+        folder.mkdir()
+        board = folder / FIXTURE.name
+        shutil.copy2(FIXTURE, board)
+        default = {"name": "Default", "clearance": 0.2, "track_width": 0.2, "via_diameter": 0.6, "via_drill": 0.3,
+                   "priority": 2147483647}
+        power = dict(default, name="Power", track_width=0.45, via_diameter=0.8, via_drill=0.4, priority=0)
+        project = {"meta": {"filename": "smoke.kicad_pro", "version": 3},
+                   "net_settings": {"classes": [default, power], "meta": {"version": 5},
+                                    "netclass_patterns": [{"netclass": "Power", "pattern": "+3V3"}]}}
+        board.with_suffix(".kicad_pro").write_text(json.dumps(project), encoding="utf-8")
+        import pcbnew
+
+        layout = Layout(board)  # the project is read on this, the first load of the folder
+        pad = next(p for p in layout.pads("C1") if p.net == "+3V3")
+        before = {str(item.m_Uuid.AsString()) for item in layout._board.GetTracks()}
+        layout.track(pad.name, (pad.x, pad.y - 2.0))
+        layout.via((pad.x, pad.y - 2.0), net="+3V3")
+        added = [item for item in layout._board.GetTracks() if str(item.m_Uuid.AsString()) not in before]
+        widths = {item.GetClass(): round(pcbnew.ToMM(item.GetWidth(pcbnew.F_Cu) if item.GetClass() == "PCB_VIA"
+                                                     else item.GetWidth()), 3) for item in added}
+        self.assertEqual(widths, {"PCB_TRACK": 0.45, "PCB_VIA": 0.8})  # Default would give 0.2 and 0.6
 
     def test_beside_a_pad_takes_a_direction_and_a_rotation(self) -> None:
         self.layout.beside("C2", "U1.4", "down", gap=0.5, rotation=0)
@@ -356,8 +402,10 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual((rotation, box[0], (box[1] + box[3]) / 2, left), (0.0, 0.0, 7.0, True))
         self.layout.at_edge("C1", "up", along=20, facing="left")
         self.assertEqual((state()[0], state()[2]), (270.0, True))
-        with self.assertRaisesRegex(ValueError, "unknown direction 'top'"):
-            self.layout.at_edge("C1", "top", along=1)
+        self.layout.at_edge("C1", "top", along=12)  # an alias of up, as is bottom of down
+        self.assertEqual((state()[1][1], round((state()[1][0] + state()[1][2]) / 2, 3)), (0.0, 12.0))
+        self.layout.at_edge("C1", "bottom", along=12)
+        self.assertEqual(state()[1][3], 30.0)
         with self.assertRaisesRegex(ValueError, "unknown direction 'front'"):
             self.layout.at_edge("C1", "up", along=1, facing="front")
 
