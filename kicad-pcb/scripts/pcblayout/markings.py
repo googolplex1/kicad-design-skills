@@ -112,7 +112,9 @@ def _around(box: Box, width: float, height: float) -> list[tuple[float, float, i
     """Return text centres around a courtyard box, as (x, y, rotation, cost), cheapest first.
 
     ``width`` and ``height`` are the upright text's. Above and below come
-    first, then turned to the left and right, then upright beside it.
+    first, then turned to the left and right, then upright beside it, then
+    turned above and below, which is the spot that fits in a narrow column
+    beside an upright part, between a slot and an IC's pads, for example.
     """
     cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
     bw, bh = box[2] - box[0], box[3] - box[1]
@@ -127,6 +129,9 @@ def _around(box: Box, width: float, height: float) -> list[tuple[float, float, i
         for dy in (0.0, 0.4, -0.4):
             spots.append((box[0] - gap - width / 2, cy + dy, 0, gap + 0.3 * abs(dy) + 0.3))
             spots.append((box[2] + gap + width / 2, cy + dy, 0, gap + 0.3 * abs(dy) + 0.31))
+        for dx in sorted({0.0, 0.4, -0.4, (bw - height) / 2, -(bw - height) / 2}, key=abs):
+            spots.append((cx + dx, box[1] - gap - width / 2, 90, gap + 0.3 * abs(dx) + 0.4))
+            spots.append((cx + dx, box[3] + gap + width / 2, 90, gap + 0.3 * abs(dx) + 0.41))
     return sorted(spots, key=lambda spot: spot[3])
 
 

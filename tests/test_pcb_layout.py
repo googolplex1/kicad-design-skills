@@ -1080,6 +1080,20 @@ class UntrackedFolderTests(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in made.iterdir()), [".gitignore", "ic.png"])
 
 
+class DesignatorCandidateTests(unittest.TestCase):
+    def test_turned_text_is_tried_above_and_below_a_part(self) -> None:
+        from pcblayout import markings
+
+        # An upright 0603 between a slot and an IC: only turned text in line with it fits the column.
+        spots = markings._around((30.89, 17.52, 32.45, 20.57), 1.77, 1.15)
+        turned = {(round(x, 2), r) for x, y, r, _ in spots if r == 90 and 30.89 <= x <= 32.45}
+        self.assertIn((31.67, 90), turned)
+        above = min((s for s in spots if s[2] == 90 and s[1] < 17.52), key=lambda s: s[3])
+        self.assertAlmostEqual(above[1], 17.52 - 0.05 - 1.77 / 2)
+        costs = {(r, y < 17.52 or y > 20.57): c for _, y, r, c in spots if c < 0.1}
+        self.assertEqual(set(costs), {(0, True)})  # upright above or below still comes first
+
+
 class ProjectionTests(unittest.TestCase):
     def test_bottom_views_run_from_the_outlines_right_edge(self) -> None:
         top = view.Projection(4.0, 20.0, 10.0, (0.0, 0.0, 40.0, 20.0), mirrored=False)

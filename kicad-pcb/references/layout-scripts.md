@@ -317,7 +317,10 @@ layout.save()
 ```
 
 Each designator goes on its part's side, upright or turned by 90 degrees,
-at the nearest spot that keeps 0.2 mm from pads, mask openings and holes,
+beside the part or in line with it above and below. Upright text above or
+below comes first; turned text in line with an upright part is the spot that
+fits a narrow column, such as between a slot and an IC's pads. It takes the
+nearest spot that keeps 0.2 mm from pads, mask openings and holes,
 0.15 mm from other silkscreen and 0.3 mm from the edge, stays off every
 part's body, and lies within 1 mm of its own part with no other part nearer,
 as MK002 measures it. A part of 12 mm² or more with no room beside it takes
