@@ -14,6 +14,17 @@ The PCB skill carries that intent through placement, routing and assembly.
 Both use one preference brief per design; preferences are established once,
 for all of a design's boards, and retained through schematic and PCB work.
 
+<p>
+  <img src="docs/images/bi-power-3d.webp" width="49%" alt="3D render of a four-layer power supply board, viewed at an angle">
+  <img src="docs/images/bi-power-top.webp" width="49%" alt="3D render of the same power supply board, viewed from above">
+</p>
+
+An agent using both skills drew the schematic and laid out this four-layer,
+60 × 60 mm power supply, following the author's instructions. It makes
+positive and negative rails, 7 V and 3.3 V from USB-C or a 9–20 V input.
+Edits by hand: one electrolytic capacitor moved to make room for a polarity
+mark, the logo, and the connector labels on the back.
+
 ## Using the skills
 
 Keep both complete skill folders together in your agent's skills directory;
