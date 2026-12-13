@@ -254,9 +254,7 @@ class Layout:
         self._kicad: Any = pcbnew
         self._board: Any = pcbnew.LoadBoard(str(self.path))
         self._by_key: dict[str, list[Any]] = {}
-        for fp in self._board.GetFootprints():
-            self._by_key.setdefault(str(fp.GetReference()), []).append(fp)
-            self._by_key[str(fp.m_Uuid.AsString())] = [fp]
+        self._index()
         self._copper = {str(self._board.GetLayerName(lid)): lid for lid in self._board.GetEnabledLayers().CuStack()}
         self._blocks: dict[str, Block] = {}
         self._joined: dict[str, str] = {}  # part key -> the block this script added it to
@@ -273,6 +271,13 @@ class Layout:
             self._unlocked = frozenset(str(self._find(key).m_Uuid.AsString()) for key in keys)
 
     # Looking things up
+
+    def _index(self) -> None:
+        """Index the board's footprints by reference and by KiCad id, after loading or adding parts."""
+        self._by_key = {}
+        for fp in self._board.GetFootprints():
+            self._by_key.setdefault(str(fp.GetReference()), []).append(fp)
+            self._by_key[str(fp.m_Uuid.AsString())] = [fp]
 
     def _find(self, key: str) -> Any:
         """Return the footprint with a reference or KiCad id, or raise ValueError."""
@@ -1153,6 +1158,61 @@ class Layout:
             label.SetTextAngleDegrees(float(rotation))
             label.SetKeepUpright(True)
         label.SetVisible(bool(visible))
+
+    def update_from_schematic(self, schematic: str | Path | None = None) -> list[str]:
+        """Bring the board in line with the schematic, through KiCad's netlist; return what changed.
+
+        Parts missing from the board are added beside it, footprints the
+        schematic changed are replaced in place, and every pad gets its
+        pin's net, name and type. Values, fields and DNP marks follow the
+        schematic; fields it adds stay hidden on the fabrication layer. Parts
+        that the schematic lacks are named, not deleted, unless they are
+        board-only. Tracks stay as they are: re-run the routing script. The
+        schematic defaults to the one beside the board. Check the result
+        with the full check, whose schematic parity must be clean.
+
+        Raises
+        ------
+        FileNotFoundError
+            If the schematic does not exist.
+        RuntimeError
+            If ``kicad-cli`` cannot export its netlist.
+        """
+        from .netlist import export, libraries, update
+
+        sheet = Path(schematic) if schematic is not None else self.path.with_suffix(".kicad_sch")
+        if not sheet.is_file():
+            raise FileNotFoundError(f"no schematic at {sheet}")
+        major = str(self._kicad.Version()).split(".", 1)[0]
+        return update(self, export(sheet), libraries(self.path, major))
+
+    def add_board_part(self, lib_id: str, reference: str) -> None:
+        """Add a part that belongs to the board alone, such as a mounting hole, fiducial or logo.
+
+        It is marked board-only and left out of the bill of materials and
+        position files, so schematic parity ignores it. A part with that
+        reference and footprint already on the board stays as it is, so a
+        script can run again; place it with ``place`` like any other.
+
+        Raises
+        ------
+        ValueError
+            If another part has the reference, or the footprint is not found.
+        """
+        from .netlist import libraries, load_footprint
+
+        existing = self._by_key.get(reference, [])
+        if existing:
+            if str(existing[0].GetFPID().GetUniStringLibId()) == lib_id:
+                return
+            raise ValueError(f"{reference} is already on the board as {existing[0].GetFPID().GetUniStringLibId()}")
+        major = str(self._kicad.Version()).split(".", 1)[0]
+        fp = load_footprint(self._kicad, lib_id, libraries(self.path, major))
+        fp.SetReference(reference)
+        k = self._kicad
+        fp.SetAttributes(fp.GetAttributes() | k.FP_BOARD_ONLY | k.FP_EXCLUDE_FROM_BOM | k.FP_EXCLUDE_FROM_POS_FILES)
+        self._board.Add(fp)
+        self._index()
 
     def place_designators(self, parts: Iterable[str] | None = None, size: float = 1.0, thickness: float = 0.15,
                           **options: float) -> Any:

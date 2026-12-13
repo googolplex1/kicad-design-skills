@@ -410,10 +410,34 @@ When the project has no board yet, create an empty one with its copper layer
 count and thickness, then bring the parts in from the schematic:
 
 ```python
-from pcblayout import new_board
+from pcblayout import Layout, new_board
 
 new_board("motor.kicad_pcb", copper_layers=4, thickness=1.6)
+layout = Layout("motor.kicad_pcb")
+print("\n".join(layout.update_from_schematic()))   # every part, beside the board, with its nets
+for hole in ("H1", "H2", "H3", "H4"):
+    layout.add_board_part("MountingHole:MountingHole_3.2mm_M3", hole)
+layout.save()
 ```
+
+`update_from_schematic` exports the schematic's netlist with `kicad-cli` and
+loads each footprint from the project's `fp-lib-table`, the global one or
+KiCad's stock libraries. Parts arrive in rows to the right of the board
+outline, or of x = 0 before there is one. Each pad gets its pin's net, name and
+type, so PL001 can tell supply inputs apart. Value, DNP mark, sheet and the
+schematic's fields come along. Fields such as an MPN go on the fabrication
+layer, hidden: a field added with `SetField` alone appears on the front
+silkscreen. `add_board_part` adds parts that belong to the board alone, such as
+mounting holes and fiducials. They are marked board-only and left out of the
+bill of materials, so schematic parity ignores them. Run the
+[full check](pcb-lint.md#the-check-command) afterwards; its schematic parity
+must be clean.
+
+It reads KiCad's S-expression netlist because that format keeps net names as
+the board stores them: a slash inside a label or pin name stays `{slash}`,
+as in `/A{slash}B` or `unconnected-(U8-GPIO26{slash}ADC0-Pad41)`. The XML
+netlist writes `/A/B`, which reads like a sheet path, and gives pin names with
+the pin number appended.
 
 Name the board after the project, `motor.kicad_pcb` beside
 `motor.kicad_pro`; `new_board` refuses another name when the folder holds a
@@ -431,19 +455,27 @@ classes and design rules still say what the board needs.
 
 ### Updating the board from the schematic
 
-`kicad-tool pcb sync` (revision `a74dbcb` and its `main` branch in December
-2026) stops with `block does not start with (footprint` as soon as one part
-lies on the back. Move the back-side parts to the front, sync, then run
-`place.py` again. It puts them back only where it states `side="back"`, so
-give that for every part on the back.
+After a schematic change, such as a pin swap made for routing, run the same
+call on the placed board:
 
 ```python
 layout = Layout("motor.kicad_pcb")
-for part in layout.parts():
-    if part.side == "back":
-        layout.place(part.key, part.x, part.y, side="front")  # for the sync only
+print("\n".join(layout.update_from_schematic()))
 layout.save()
 ```
+
+It prints one line per change: a pad's net (`U2.6: net /A0 -> /A2`), a
+footprint replaced in place, on the same side and turned alike, parts added
+beside the board, pins without a pad, and parts on the board that the
+schematic lacks. It deletes nothing that is not board-only; delete such a
+part in KiCad's editor. Tracks stay where they are, so a changed net leaves
+copper on the old net: re-run `route.py`, then the full check. Run it before
+placing when the schematic changed during layout, and whenever schematic
+parity reports a difference.
+
+`kicad-tool pcb sync` (revision `a74dbcb` and its `main` branch in December
+2026) stopped with `block does not start with (footprint` as soon as one
+part lay on the back; `update_from_schematic` has no such limit.
 
 ## Custom footprints
 
@@ -483,7 +515,9 @@ assign it in the schematic. Do not draw the part's pads on the board.
 
 - It does not choose a placement or a route. Every position is yours, stated
   relative to pads, parts and anchors where possible.
-- It creates no parts and no nets. Circuit changes belong in the schematic.
+- It creates parts and nets only from the schematic, through
+  `update_from_schematic`, and board-only parts through `add_board_part`.
+  Circuit changes belong in the schematic.
 - It sets no board stackup, because KiCad 10's Python cannot.
 - It moves a locked part only when the script names it in `move_locked`. A
   lock marks a fixed position.

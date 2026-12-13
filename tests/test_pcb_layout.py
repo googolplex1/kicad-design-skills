@@ -622,6 +622,111 @@ class FrameMathTests(unittest.TestCase):
 
 
 @unittest.skipUnless(HAS_PCBNEW, "needs the pcbnew module of KiCad's bundled Python")
+class SchematicImportTests(unittest.TestCase):
+    """A schematic drawn by the schematic writer, brought onto a new board and updated after a change."""
+
+    def setUp(self) -> None:
+        sys.path.insert(0, str(root / "kicad-schematic/scripts"))
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        stock = Path(sys.executable).resolve().parents[1] / "share/kicad/footprints"
+        header = (stock / "Connector_PinHeader_2.54mm.pretty/PinHeader_1x02_P2.54mm_Vertical.kicad_mod")
+        (self.folder / "proj.pretty").mkdir()
+        (self.folder / "proj.pretty/MyHeader.kicad_mod").write_text(
+            header.read_text(encoding="utf-8").replace('"PinHeader_1x02_P2.54mm_Vertical"', '"MyHeader"', 1),
+            encoding="utf-8")
+
+    def draw(self, changed: bool = False) -> None:
+        """Draw the schematic: a child sheet, a DNP part, slashes in net names, a tab and a project footprint."""
+        from schwriter import Project
+
+        project = Project(self.folder, "imp", cli=drc.find_kicad_cli())
+        project.footprint_library("proj", "proj.pretty")
+        s = project.root
+        mcu = s.place("MCU_Microchip_ATtiny:ATtiny85-20S", "U1", (101.6, 101.6),
+                      footprint="Package_SO:SOIC-8_5.3x5.3mm_P1.27mm")
+        for pin, net in (("5", "A/B"), ("6", "E" if changed else "C/D"), ("7", "SCK"), ("1", "RST"), ("2", "X1")):
+            s.label(net, mcu[pin])
+        s.no_connect(mcu["3"])  # XTAL2/PB4: its unconnected net's name has a slash
+        s.power("+5V", mcu["VCC"])
+        s.power("GND", mcu["GND"])
+        r1 = s.place("Device:R", "R1", (63.5, 101.6), value="10k", dnp=True, fields={"MPN": "RC0603FR-0710KL"},
+                     footprint=f"Resistor_SMD:R_{'0805_2012' if changed else '0603_1608'}Metric")
+        s.label("A/B", r1["1"])
+        s.label("C/D", r1["2"])
+        reg = s.place("Regulator_Linear:LM317_TO-263", "U2", (50.8, 63.5),
+                      footprint="Package_TO_SOT_SMD:SOT-223-3_TabPin2")  # the tab shares pad number 2
+        s.label("RAW", reg["VI"])
+        s.power("+5V", reg["VO"])
+        s.label("ADJ", reg["ADJ"])
+        j1 = s.place("Connector_Generic:Conn_01x02", "J1", (152.4, 63.5), footprint="proj:MyHeader")
+        s.label("RAW", j1["1"])
+        s.power("GND", j1["2"])
+        child = s.sheet("Child", "child.kicad_sch", (177.8, 88.9), (25.4, 15.24))
+        r10 = child.place("Device:R", "R10", (101.6, 101.6), value="1k", footprint="Resistor_SMD:R_0603_1608Metric")
+        wire_pad = child.place("Connector_Generic:Conn_01x01", "J2", (127.0, 101.6),
+                               footprint="TestPoint:TestPoint_Pad_D1.0mm")  # a pad for a soldered wire
+        child.label("WIRE", r10["2"])
+        child.label("WIRE", wire_pad["1"])
+        s.connect(child.port("SCK", r10["1"]), (170.18, 96.52))
+        s.label("SCK", (170.18, 96.52))
+        with contextlib.redirect_stdout(io.StringIO()):
+            project.save()
+
+    def parity(self, board: Path) -> list[str]:
+        """Return KiCad's schematic parity findings for the board."""
+        report = self.folder / "drc.json"
+        subprocess.run([str(drc.find_kicad_cli()), "pcb", "drc", "--schematic-parity", "--format", "json", "-o",
+                        str(report), str(board)], capture_output=True, check=False)
+        return [v["description"] for v in json.loads(report.read_text(encoding="utf-8"))["schematic_parity"]]
+
+    def test_import_then_update_keeps_schematic_parity(self) -> None:
+        self.draw()
+        board = new_board(self.folder / "imp.kicad_pcb")
+        layout = Layout(board)
+        lines = layout.update_from_schematic()
+        self.assertEqual(lines[0], "From the schematic: 6 parts; added 6 beside the board, replaced 0 footprints, "
+                                   "changed the net of 0 pads")
+        layout.add_board_part("MountingHole:MountingHole_3.2mm_M3", "H1")
+        layout.add_board_part("MountingHole:MountingHole_3.2mm_M3", "H1")  # a second run changes nothing
+        self.assertEqual([(p.name, p.net) for p in layout.pads("U2")],
+                         [("U2.1", "/ADJ"), ("U2.2#1", "+5V"), ("U2.2#2", "+5V"), ("U2.3", "/RAW")])
+        self.assertEqual(layout.pad("R1.1").net, "/A{slash}B")  # a label's slash, not a sheet path
+        mpn = next(f for f in layout._find("R1").GetFields() if str(f.GetName()) == "MPN")
+        import pcbnew
+
+        self.assertEqual((mpn.IsVisible(), mpn.GetLayer(), layout._find("R1").IsDNP()), (False, pcbnew.F_Fab, True))
+        layout.place("R1", 10, 10)
+        with contextlib.redirect_stdout(io.StringIO()):
+            layout.save()
+        self.assertEqual(self.parity(board), [])
+        self.draw(changed=True)
+        layout = Layout(board)
+        lines = layout.update_from_schematic()
+        self.assertIn("U1.6: net /C{slash}D -> /E", lines)
+        self.assertIn("R1: footprint replaced by Resistor_SMD:R_0805_2012Metric in place; check its pads' copper", lines)
+        self.assertEqual((layout.part("R1").x, layout.part("R1").y), (10.0, 10.0))
+        with contextlib.redirect_stdout(io.StringIO()):
+            layout.save()
+        self.assertEqual(self.parity(board), [])
+
+    def test_parts_the_schematic_lacks_are_named_not_deleted(self) -> None:
+        self.draw()
+        board = new_board(self.folder / "imp.kicad_pcb")
+        layout = Layout(board)
+        layout.update_from_schematic()
+        layout._find("R10").SetReference("R99")  # as if R10 had been renamed or deleted in the schematic
+        layout._index()
+        lines = layout.update_from_schematic()
+        self.assertIn("R99 is on the board but not in the schematic; delete it in KiCad, or mark it board-only if "
+                      "it belongs to the board alone", lines)
+        self.assertTrue(layout.part("R99"))
+        with self.assertRaisesRegex(ValueError, "already on the board as"):
+            layout.add_board_part("MountingHole:MountingHole_2.2mm_M2", "R1")
+
+
+@unittest.skipUnless(HAS_PCBNEW, "needs the pcbnew module of KiCad's bundled Python")
 class BlockTests(unittest.TestCase):
     """Blocks and frames on copies of the fixture board: U1 with C1 and C2 on its supply pins."""
 
